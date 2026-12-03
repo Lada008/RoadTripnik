@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>RoadTripník – Chytrý parťák na cesty autem, se střešním stanem i karavanem</title>
+  <meta name="description" content="Přehledný český plánovač cest autem, se střešním stanem i karavanem pro mobil i počítač. Export trasy do Mapy.com, Google Maps a Waze, automatické mýto, kempy, restaurace, pravidla zemí a rozpočet." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- HLAVIČKA -->
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="14" cy="14" r="12" stroke="#2A4D3E" stroke-width="1.8" />
+            <path d="M14 3.5V6M14 22V24.5M3.5 14H6M22 14H24.5" stroke="#2A4D3E" stroke-width="1.5" stroke-linecap="round" />
+            <polygon points="14,7 17.2,14 14,13.2 10.8,14" fill="#D4652A" />
+            <polygon points="14,21 17.2,14 14,14.8 10.8,14" fill="#2A4D3E" />
+            <circle cx="14" cy="14" r="1.4" fill="#FFFFFF" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>RoadTripník</h1>
+          <p class="brand-subtitle">Chytrý parťák na cesty autem, se střešním stanem i karavanem</p>
+        </div>
+      </div>
+
+      <div class="header-cta">
+        <button type="button" class="btn btn-sm btn-forest" id="btn-open-nav-modal">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+          Navigovat
+        </button>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-header-copy" title="Zkopírovat textový itinerář">Kopírovat</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- KOMPAKTNÍ ŽIVÁ LIŠTA -->
+  <div class="live-strip" aria-live="polite">
+    <div class="live-strip-inner">
+      <button type="button" class="live-route-pill" id="live-route-pill" title="Přejít na nastavení trasy">CZ → AT → SI → HR</button>
+      <div class="live-numbers">
+        <span class="live-stat" data-jump-tab="trasa"><span class="live-stat-val" id="tel-km">1 580 km</span></span>
+        <span class="live-stat" data-jump-tab="trasa"><span class="live-stat-val" id="tel-time">18 h 07 min</span></span>
+        <span class="live-stat" data-jump-tab="rozpocet"><span class="live-stat-val accent" id="tel-total">27 650 Kč</span><span class="live-stat-lbl" id="tel-pp">(13 825/os.)</span></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- HLAVNÍ NAVIGACE (NA DESKTOPU LIŠTA NAHOŘE, NA MOBILU SPODNÍ LIŠTA POD PALEC) -->
+  <nav class="app-tabs-wrap" aria-label="Sekce aplikace">
+    <div class="app-tabs" role="tablist">
+      <button type="button" class="app-tab active" data-tab="trasa" role="tab" aria-selected="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>
+        <span>Trasa</span>
+        <span class="tab-badge" id="badge-stages">5</span>
+      </button>
+      <button type="button" class="app-tab" data-tab="myto" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+        <span>Mýto</span>
+        <span class="tab-badge" id="badge-tolls">112 €</span>
+      </button>
+      <button type="button" class="app-tab" data-tab="tipy" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        <span>Tipy</span>
+      </button>
+      <button type="button" class="app-tab" data-tab="kempy" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20h18L12 4 3 20z"/><path d="M12 4v16"/></svg>
+        <span>Kempy</span>
+      </button>
+      <button type="button" class="app-tab" data-tab="pravidla" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>Pravidla</span>
+        <span class="tab-badge" id="badge-rules">4</span>
+      </button>
+      <button type="button" class="app-tab" data-tab="rozpocet" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        <span>Rozpočet</span>
+      </button>
+    </div>
+  </nav>
+
+  <main class="main-wrap">
+
+    <!-- ===================================================================
+         ZÁLOŽKA 1: ODKUD -> CESTOVAT PŘES -> KAM, TANKOVÁNÍ, NAVIGACE & ETAPY
+         =================================================================== -->
+    <section class="tab-panel active" id="panel-trasa" role="tabpanel">
+
+      <!-- 1. PŘESNÁ TRASA: ODKUD -> CESTOVAT PŘES -> KAM -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Naplánujte trasu</h2>
+            <p class="card-desc">Zadejte přesně odkud a kam jedete – země, mýto, kilometry i doporučení tankování se spočítají samy.</p>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.82rem;font-weight:600;cursor:pointer;">
+            <input type="checkbox" id="chk-roundtrip-trip" checked style="width:16px;height:16px;accent-color:var(--accent-forest);" />
+            Tam i zpět
+          </label>
+        </div>
+
+        <div class="route-form">
+          <!-- ODKUD -->
+          <div class="place-row">
+            <span class="place-dot" title="Start"></span>
+            <div class="autocomplete-wrap">
+              <input type="text" id="input-origin" class="ac-input" placeholder="Odkud vyjíždíte? (např. Brno, Praha, Ostrava...)" autocomplete="off" aria-label="Odkud vyjíždíte" />
+              <span class="ac-country-pill" id="origin-country-pill">CZ</span>
+              <div class="ac-dropdown" id="ac-origin" role="listbox"></div>
+            </div>
+            <button type="button" class="btn btn-sm btn-forest-soft" id="btn-gps-origin" title="Zjistit moji aktuální polohu pomocí GPS">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
+              Poloha
+            </button>
+          </div>
+
+          <!-- CESTOVAT PŘES (dynamické průjezdní body) -->
+          <div class="via-list" id="via-list"></div>
+
+          <!-- KAM -->
+          <div class="place-row">
+            <span class="place-dot dest" title="Cíl"></span>
+            <div class="autocomplete-wrap">
+              <input type="text" id="input-dest" class="ac-input" placeholder="Kam jedete? (město, ostrov, kemp, hory...)" autocomplete="off" aria-label="Kam jedete" />
+              <span class="ac-country-pill" id="dest-country-pill">HR</span>
+              <div class="ac-dropdown" id="ac-dest" role="listbox"></div>
+            </div>
+            <button type="button" class="btn btn-sm" id="btn-swap-od" title="Prohodit start a cíl" aria-label="Prohodit start a cíl">⇅</button>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:11px;">
+          <button type="button" class="btn btn-sm btn-forest-soft" id="btn-add-via">+ Cestovat přes…</button>
+          <span class="hint mono" id="route-distance-badge">Trasa: ~1 580 km celkem</span>
+        </div>
+
+        <!-- Automaticky zjištěné země v trase (s možností doladit) -->
+        <details class="accordion" style="margin-top:12px;">
+          <summary>
+            <span>Průjezdní země pro mýto a pravidla: <strong class="mono" style="color:var(--accent-forest);" id="countries-inline-summary">CZ → AT → SI → HR</strong></span>
+            <span class="hint">Upravit ▾</span>
+          </summary>
+          <div style="padding:12px;">
+            <div class="hint" style="margin-bottom:8px;">Země se automaticky doplňují podle vaší trasy. Pořadí nebo výběr můžete kdykoli ručně doladit:</div>
+            <div class="route-chain" id="route-chain" aria-label="Země v trase"></div>
+            <div class="country-pool" id="country-pool" aria-label="Přidat další zemi"></div>
+          </div>
+        </details>
+
+        <div class="setup-grid-2">
+          <div>
+            <label class="section-label" for="input-days">Délka cesty (dní)</label>
+            <div class="stepper">
+              <button type="button" class="stepper-btn" data-step="days" data-delta="-1" aria-label="Ubrat den">−</button>
+              <input type="number" id="input-days" min="1" max="90" value="8" />
+              <button type="button" class="stepper-btn" data-step="days" data-delta="1" aria-label="Přidat den">+</button>
+            </div>
+          </div>
+          <div>
+            <label class="section-label" for="input-people">Počet osob</label>
+            <div class="stepper">
+              <button type="button" class="stepper-btn" data-step="people" data-delta="-1" aria-label="Ubrat osobu">−</button>
+              <input type="number" id="input-people" min="1" max="20" value="2" />
+              <button type="button" class="stepper-btn" data-step="people" data-delta="1" aria-label="Přidat osobu">+</button>
+            </div>
+          </div>
+        </div>
+
+        <label class="section-label" style="margin-top:16px;">Profil vozidla</label>
+        <div class="vehicle-grid" role="group" aria-label="Profil vozidla">
+          <button type="button" class="vehicle-btn active" data-profile="car">
+            <div class="vehicle-name">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 17h14M6 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm12 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM3 13l2-5h14l2 5v4H3v-4z"/></svg>
+              Běžné auto
+            </div>
+            <div class="vehicle-meta">6,5 l/100 km · 90 km/h</div>
+          </button>
+          <button type="button" class="vehicle-btn" data-profile="rooftop">
+            <div class="vehicle-name">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17h16v-3l-2-4H6l-2 4v3zM7 10l5-5 5 5"/></svg>
+              Střešní stan
+            </div>
+            <div class="vehicle-meta">8,2 l/100 km · 85 km/h</div>
+          </button>
+          <button type="button" class="vehicle-btn" data-profile="caravan">
+            <div class="vehicle-name">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="14" height="9" rx="2"/><path d="M16 14h5l1 2H2M7 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>
+              Karavan / obytňák
+            </div>
+            <div class="vehicle-meta">10,5 l/100 km · 75 km/h</div>
+          </button>
+        </div>
+
+        <div class="toggles-row">
+          <label class="equip-toggle" id="lbl-trailer">
+            <input type="checkbox" id="chk-trailer" />
+            <span>Souprava s přívěsem / nad 3,5 t</span>
+          </label>
+          <label class="equip-toggle" id="lbl-dog">
+            <input type="checkbox" id="chk-dog" />
+            <span>Cestuji se psem</span>
+          </label>
+          <label class="equip-toggle" id="lbl-drone">
+            <input type="checkbox" id="chk-drone" />
+            <span>Beru dron</span>
+          </label>
+        </div>
+
+        <!-- Sbalitelné pokročilé nastavení (palivo, spotřeba, nádrž, kurzy) -->
+        <details class="accordion" id="acc-advanced">
+          <summary>
+            <span>Spotřeba, nádrž, ceny paliva a kurzy</span>
+            <span class="mono" style="font-size:0.76rem;" id="adv-summary-text">6,5 l · nádrž 55 l · 36,50 Kč</span>
+          </summary>
+          <div class="accordion-body">
+            <div>
+              <label class="section-label" for="input-consumption">Spotřeba (l/100 km)</label>
+              <input type="number" id="input-consumption" min="1" max="35" step="0.1" value="6.5" />
+            </div>
+            <div>
+              <label class="section-label" for="input-tank">Objem nádrže (l)</label>
+              <input type="number" id="input-tank" min="20" max="160" step="5" value="55" />
+            </div>
+            <div>
+              <label class="section-label" for="input-speed">Průměrná rychlost (km/h)</label>
+              <div style="display:flex;gap:6px;">
+                <input type="number" id="input-speed" min="30" max="140" step="1" value="90" />
+                <button type="button" class="btn btn-sm" id="btn-apply-speed" title="Použít na všechny etapy">Na etapy</button>
+              </div>
+            </div>
+            <div>
+              <label class="section-label" for="input-fuel-czk">Palivo ČR (CZK/l)</label>
+              <input type="number" id="input-fuel-czk" min="10" max="100" step="0.1" value="36.50" />
+            </div>
+            <div>
+              <label class="section-label" for="input-fuel-eur">Palivo zahraničí (EUR/l)</label>
+              <input type="number" id="input-fuel-eur" min="0.5" max="5" step="0.01" value="1.65" />
+            </div>
+            <div>
+              <label class="section-label" for="input-rate-eur">Kurz EUR / CZK</label>
+              <input type="number" id="input-rate-eur" min="15" max="40" step="0.05" value="25.20" />
+            </div>
+            <div>
+              <label class="section-label" for="input-rate-pln">Kurz PLN / CZK</label>
+              <input type="number" id="input-rate-pln" min="2" max="15" step="0.05" value="5.90" />
+            </div>
+            <div style="grid-column:span 2;">
+              <div style="display:flex;justify-content:space-between;font-size:0.78rem;font-weight:600;margin-bottom:5px;">
+                <span class="mono" style="color:var(--accent-forest);" id="ratio-cz-label">40 % tankování v ČR</span>
+                <span class="mono" style="color:var(--accent-terra);" id="ratio-abroad-label">60 % v zahraničí</span>
+              </div>
+              <input type="range" id="input-fuel-ratio" min="0" max="100" step="5" value="40" aria-label="Poměr tankování ČR vs zahraničí" />
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- EXPORT DO NAVIGACÍ: MAPY.COM, GOOGLE MAPS, WAZE, GPX -->
+      <div class="nav-export-card">
+        <div class="nav-export-top">
+          <div>
+            <h2 class="card-title">Otevřít trasu v navigaci</h2>
+            <p class="card-desc" id="nav-export-subtitle">Přenese celou cestu včetně všech vašich zastávek přímo do mobilní aplikace nebo prohlížeče.</p>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.8rem;font-weight:600;color:var(--text-secondary);cursor:pointer;">
+            <input type="checkbox" id="chk-nav-roundtrip" style="width:16px;height:16px;accent-color:var(--accent-forest);" />
+            Včetně zpáteční cesty
+          </label>
+        </div>
+
+        <div class="nav-export-buttons">
+          <a href="#" target="_blank" rel="noopener" class="btn nav-btn-mapy" id="link-export-mapy">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+            Mapy.com
+          </a>
+          <a href="#" target="_blank" rel="noopener" class="btn nav-btn-google" id="link-export-gmaps">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            Google Maps
+          </a>
+          <button type="button" class="btn nav-btn-waze" id="btn-export-waze-sheet">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+            Waze (zastávky)
+          </button>
+          <button type="button" class="btn" id="btn-download-gpx">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Stáhnout GPX
+          </button>
+        </div>
+      </div>
+
+      <!-- CHYTRÝ RÁDCE TANKOVÁNÍ PHM (KDE NEJVÝHODNĚJI DOTANKOVAT) -->
+      <div class="fuel-advisor-card" id="fuel-advisor-card">
+        <div class="card-header" style="margin-bottom:10px;">
+          <div>
+            <h2 class="card-title">Kde nejvýhodněji dotankovat (PHM)</h2>
+            <p class="card-desc" id="fuel-advisor-sub">Srovnání aktuálních cen podél vaší trasy a doporučení zastávek podle dojezdu nádrže.</p>
+          </div>
+          <div class="fuel-type-bar" role="group" aria-label="Typ paliva">
+            <button type="button" class="fuel-type-btn active" data-fuel-type="petrol95">Benzín 95</button>
+            <button type="button" class="fuel-type-btn" data-fuel-type="diesel">Nafta</button>
+            <button type="button" class="fuel-type-btn" data-fuel-type="lpg">LPG</button>
+          </div>
+        </div>
+
+        <div class="refuel-plan-box" id="refuel-plan-box"></div>
+        <div class="fuel-price-rows" id="fuel-price-rows"></div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <span class="hint">Zdroj orientačních cen: EK Weekly Oil Bulletin (přepočet kurzem <span class="mono" id="fuel-rate-hint">25,20 Kč/€</span>).</span>
+          <button type="button" class="btn btn-sm btn-forest-soft" id="btn-sync-fuel-budget">Použít tyto ceny PHM v rozpočtu</button>
+        </div>
+      </div>
+
+      <!-- ETAPOVÝ PLÁNOVAČ (PŘEHLEDNÉ KARTY) -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Rozpis etap cesty</h2>
+            <p class="card-desc">Etapy se sestavují z vaší trasy výše, každý úsek lze kdykoli ručně upravit nebo rovnou spustit v navigaci.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-forest-soft" data-jump-tab="tipy">+ Přidat tip po cestě</button>
+            <button type="button" class="btn btn-sm btn-forest" id="btn-add-stage">+ Vlastní etapa</button>
+          </div>
+        </div>
+
+        <div class="stages-timeline" id="stages-timeline"></div>
+
+        <div style="margin-top:14px;padding:12px 14px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:var(--radius-sm);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="font-weight:700;font-size:0.88rem;">Celkem za všechny etapy</div>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;" class="mono">
+            <strong id="stages-total-km">1 580 km</strong>
+            <span id="stages-total-time">18 h 07 min</span>
+            <strong style="color:var(--accent-forest);" id="stages-total-fuel">0 Kč (0 l)</strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         ZÁLOŽKA 2: MÝTO A DÁLNIČNÍ ZNÁMKY
+         =================================================================== -->
+    <section class="tab-panel" id="panel-myto" role="tabpanel">
+      <div class="hero-banner">
+        <div>
+          <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.06em;opacity:0.85;">Mýto, známky a tunely celkem</div>
+          <div class="hero-banner-val" id="tolls-total-czk">0 Kč</div>
+          <div class="hero-banner-sub mono" id="tolls-total-eur">0,00 € · automaticky pro 8 dní</div>
+        </div>
+        <div id="tolls-trailer-pill"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Dálniční známky a mýto podle zemí</h2>
+            <p class="card-desc">Aplikace automaticky hlídá délku platnosti i příplatky pro přívěs / soupravu nad 3,5 t.</p>
+          </div>
+        </div>
+        <div class="checklist-list" id="tolls-country-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Alpské tunely, trajekty &amp; vlastní poplatky</h2>
+            <p class="card-desc">Zaškrtněte tunely na vaší trase nebo přidejte parkovné či trajekt.</p>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.82rem;font-weight:600;cursor:pointer;">
+            <input type="checkbox" id="chk-tunnels-rt" checked style="width:16px;height:16px;accent-color:var(--accent-forest);" />
+            Počítat 2× (tam a zpět)
+          </label>
+        </div>
+
+        <div class="checklist-list" id="tunnels-list"></div>
+
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+          <label class="section-label">Přidat vlastní poplatek</label>
+          <div class="custom-fee-form">
+            <input type="text" id="fee-name" placeholder="Např. Trajekt Cres / Parkovné Plitvice" />
+            <input type="number" id="fee-amount" min="0" step="0.5" placeholder="Částka" />
+            <select id="fee-currency" aria-label="Měna">
+              <option value="EUR">EUR</option>
+              <option value="CZK">CZK</option>
+              <option value="PLN">PLN</option>
+            </select>
+            <button type="button" class="btn btn-forest" id="btn-add-fee">+ Přidat</button>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:7px;margin-top:8px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;">
+            <input type="checkbox" id="fee-rt" style="width:15px;height:15px;accent-color:var(--accent-forest);" />
+            Násobit 2× (cesta tam a zpět)
+          </label>
+          <div class="checklist-list" style="margin-top:10px;" id="custom-fees-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         ZÁLOŽKA 3: TIPY PO CESTĚ & RESTAURACE
+         =================================================================== -->
+    <section class="tab-panel" id="panel-tipy" role="tabpanel">
+      <div class="card">
+        <div class="segmented-bar" role="tablist">
+          <button type="button" class="seg-btn active" id="seg-pois" data-tip-mode="pois">Co vidět po cestě</button>
+          <button type="button" class="seg-btn" id="seg-rest-way" data-tip-mode="on_way">Jídlo: Po cestě</button>
+          <button type="button" class="seg-btn" id="seg-rest-dest" data-tip-mode="at_dest">Jídlo: Na místě</button>
+        </div>
+
+        <div id="tips-perimeter-wrap" class="perimeter-box" style="margin-top:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <label class="section-label" for="input-perimeter" style="margin:0;">Max. zajížďka od hlavní trasy</label>
+            <span class="mono" style="font-weight:700;color:var(--accent-terra);font-size:0.95rem;" id="perimeter-val">do 25 km</span>
+          </div>
+          <input type="range" id="input-perimeter" min="5" max="60" step="1" value="25" />
+          <div style="display:flex;justify-content:space-between;font-size:0.72rem;color:var(--text-muted);" class="mono">
+            <span>5 km</span><span>30 km</span><span>60 km</span>
+          </div>
+        </div>
+
+        <div id="tips-poi-cats" class="filter-strip" style="margin-top:12px;">
+          <button type="button" class="pill-btn active" data-poi-cat="all">Vše</button>
+          <button type="button" class="pill-btn" data-poi-cat="priroda">Příroda a soutěsky</button>
+          <button type="button" class="pill-btn" data-poi-cat="mesta">Města a památky</button>
+          <button type="button" class="pill-btn" data-poi-cat="vyhlidky">Vyhlídky a pauzy</button>
+        </div>
+
+        <div class="selected-banner" id="selected-rest-strip" style="display:none;margin-top:12px;"></div>
+        <div class="hint" id="tips-context-hint" style="margin-top:10px;"></div>
+      </div>
+
+      <div class="cards-grid-2" id="tips-cards-grid"></div>
+    </section>
+
+    <!-- ===================================================================
+         ZÁLOŽKA 4: KEMPY PODLE OBLÍBENOSTI
+         =================================================================== -->
+    <section class="tab-panel" id="panel-kempy" role="tabpanel">
+      <div class="selected-banner" id="selected-camp-strip" style="display:none;"></div>
+
+      <div class="card">
+        <div class="card-header" style="margin-bottom:10px;">
+          <div>
+            <h2 class="card-title">Ověřené kempy v cílových zemích</h2>
+            <p class="card-desc">Vybraný kemp se jedním kliknutím propíše do rozpočtu ubytování.</p>
+          </div>
+          <select id="camp-sort-select" style="width:auto;min-height:36px;padding:5px 10px;" aria-label="Řazení kempů">
+            <option value="rating">Řadit: Oblíbenost (★)</option>
+            <option value="price">Řadit: Nejlevnější (€)</option>
+          </select>
+        </div>
+
+        <div class="filter-strip" id="camp-country-pills" style="margin-bottom:10px;"></div>
+
+        <div class="filter-strip">
+          <button type="button" class="pill-btn" id="flt-rooftop">Střešní stan</button>
+          <button type="button" class="pill-btn" id="flt-caravan">Velké parcely + el. (karavany)</button>
+          <button type="button" class="pill-btn" id="flt-dog">Pes povolen</button>
+        </div>
+      </div>
+
+      <div class="cards-grid-2" id="camps-grid"></div>
+    </section>
+
+    <!-- ===================================================================
+         ZÁLOŽKA 5: PRAVIDLA, ZÁKAZY A DOPORUČENÍ PODLE ZEMÍ
+         =================================================================== -->
+    <section class="tab-panel" id="panel-pravidla" role="tabpanel">
+      <div class="card">
+        <div class="card-header" style="margin-bottom:10px;">
+          <div>
+            <h2 class="card-title">Pravidla a zákazy v zemích vaší trasy</h2>
+            <p class="card-desc">Vyberte zemi pro klidný přehled nebo si zobrazte všechny najednou.</p>
+          </div>
+        </div>
+
+        <div class="filter-strip" id="rules-country-tabs" style="margin-bottom:12px;"></div>
+
+        <div class="filter-strip" id="rules-quick-toggles"></div>
+      </div>
+
+      <div id="rules-content-wrap" style="display:flex;flex-direction:column;gap:14px;"></div>
+    </section>
+
+    <!-- ===================================================================
+         ZÁLOŽKA 6: ROZPOČET, UKLÁDÁNÍ A EXPORT
+         =================================================================== -->
+    <section class="tab-panel" id="panel-rozpocet" role="tabpanel">
+
+      <!-- Hlavní souhrn + graf -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Celkový rozpočet expedice</h2>
+            <p class="card-desc">Živý výpočet paliva, mýta, ubytování, jídla, vstupů a finanční rezervy.</p>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-box hero" style="grid-column:span 2;">
+            <div class="kpi-lbl">Celkové náklady</div>
+            <div class="kpi-val" id="sum-total-czk">0 Kč</div>
+            <div class="kpi-sub" id="sum-total-eur">0,00 €</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-lbl">Na 1 osobu</div>
+            <div class="kpi-val" style="color:var(--accent-terra);" id="sum-pp-czk">0 Kč</div>
+            <div class="kpi-sub" id="sum-pp-eur">0,00 €</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-lbl">Jízda &amp; palivo</div>
+            <div class="kpi-val" id="sum-km">0 km</div>
+            <div class="kpi-sub" id="sum-time-liters">0 h · 0 l</div>
+          </div>
+        </div>
+
+        <div style="margin-top:16px;">
+          <span class="section-label" style="margin-bottom:4px;">Rozpad nákladů</span>
+          <div class="chart-bar" id="cost-chart-bar"></div>
+          <div class="chart-legend" id="cost-chart-legend"></div>
+        </div>
+      </div>
+
+      <!-- Úprava položek rozpočtu -->
+      <div class="card">
+        <h2 class="card-title" style="margin-bottom:12px;">Položky rozpočtu</h2>
+        <div class="budget-grid">
+          <div class="budget-item">
+            <div class="budget-item-head">
+              <strong>Palivo</strong>
+              <span class="mono" style="font-weight:700;color:var(--accent-forest);" id="b-fuel-summary">0 Kč</span>
+            </div>
+            <div class="hint mono" id="b-fuel-detail"></div>
+          </div>
+
+          <div class="budget-item">
+            <div class="budget-item-head">
+              <strong>Mýto a dálniční známky</strong>
+              <span class="mono" style="font-weight:700;color:var(--accent-terra);" id="b-tolls-summary">0 Kč</span>
+            </div>
+            <div class="hint">Automaticky ze záložky Mýto.</div>
+          </div>
+
+          <div class="budget-item">
+            <div class="budget-item-head">
+              <strong>Ubytování / Kempy</strong>
+              <span class="mono" style="font-weight:700;" id="b-accom-summary">0 Kč</span>
+            </div>
+            <div id="b-camp-badge" style="margin-bottom:8px;"></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div>
+                <label class="section-label" for="input-budget-nights">Nocí</label>
+                <input type="number" id="input-budget-nights" min="0" max="90" value="7" />
+              </div>
+              <div>
+                <label class="section-label" for="input-budget-night-eur">EUR / noc</label>
+                <input type="number" id="input-budget-night-eur" min="0" step="1" value="42" />
+              </div>
+            </div>
+          </div>
+
+          <div class="budget-item">
+            <div class="budget-item-head">
+              <strong>Jídlo a restaurace</strong>
+              <span class="mono" style="font-weight:700;" id="b-food-summary">0 Kč</span>
+            </div>
+            <label class="section-label" for="input-budget-food-pp">Kč / osoba / den</label>
+            <input type="number" id="input-budget-food-pp" min="0" step="50" value="650" />
+            <div class="hint mono" id="b-food-detail" style="margin-top:5px;"></div>
+          </div>
+
+          <div class="budget-item" style="grid-column:1/-1;">
+            <div class="budget-item-head">
+              <strong>Vstupy (NP, soutěsky) a finanční rezerva</strong>
+              <span class="mono" style="font-weight:700;" id="b-acts-summary">0 Kč</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <div>
+                <label class="section-label" for="input-budget-acts-eur">Vstupy a atrakce celkem (EUR)</label>
+                <input type="number" id="input-budget-acts-eur" min="0" step="5" value="80" />
+              </div>
+              <div>
+                <label class="section-label" for="input-budget-reserve">Finanční rezerva (%)</label>
+                <input type="number" id="input-budget-reserve" min="0" max="50" step="1" value="10" />
+              </div>
+            </div>
+            <div class="hint mono" style="margin-top:6px;">Rezerva celkem: <strong id="b-reserve-summary">0 Kč</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Export itineráře a ukládání cest -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Sdílení, export a uložené cesty</h2>
+            <p class="card-desc">Zkopírujte si přehledný itinerář do poznámek nebo uložte více variant cest.</p>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+          <button type="button" class="btn btn-primary" id="btn-copy-itinerary" style="flex:1;min-width:220px;">
+            Zkopírovat kompletní itinerář do schránky
+          </button>
+          <button type="button" class="btn btn-forest" id="btn-budget-open-nav">
+            Otevřít v Mapy.com / Google / Waze
+          </button>
+        </div>
+
+        <details class="accordion" style="margin-top:0;margin-bottom:16px;">
+          <summary><span>Zobrazit textový náhled itineráře</span><span class="tag mono">TXT</span></summary>
+          <div style="padding:12px;">
+            <textarea class="export-preview" id="export-preview" readonly aria-label="Textový náhled itineráře"></textarea>
+          </div>
+        </details>
+
+        <div style="padding-top:14px;border-top:1px solid var(--border);">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+            <label class="section-label" for="input-trip-name" style="margin:0;">Uložené cesty v prohlížeči</label>
+            <button type="button" class="btn btn-xs" id="btn-reset-trip">Obnovit ukázkovou trasu</button>
+          </div>
+          <div style="display:flex;gap:8px;margin-bottom:12px;">
+            <input type="text" id="input-trip-name" placeholder="Název cesty (např. Chorvatsko – Paklenica)" />
+            <button type="button" class="btn btn-forest" id="btn-save-trip">Uložit</button>
+          </div>
+          <div class="checklist-list" id="saved-trips-list"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODÁLNÍ OKNO / SPODNÍ PANEL PRO EXPORT DO NAVIGACÍ -->
+  <div class="modal-backdrop" id="nav-modal" role="dialog" aria-modal="true" aria-labelledby="nav-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <h2 class="card-title" id="nav-modal-title">Export trasy do navigace</h2>
+          <p class="card-desc" id="nav-modal-summary">Připraveno k přenosu do mobilní aplikace</p>
+        </div>
+        <button type="button" class="btn btn-sm" id="btn-close-nav-modal" aria-label="Zavřít">Zavřít ×</button>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+        <a href="#" target="_blank" rel="noopener" class="btn nav-btn-mapy" id="modal-link-mapy">Otevřít v Mapy.com</a>
+        <a href="#" target="_blank" rel="noopener" class="btn nav-btn-google" id="modal-link-gmaps">Otevřít v Google Maps</a>
+      </div>
+
+      <div style="padding:12px;background:var(--bg-inset);border:1px solid var(--border);border-radius:var(--radius-sm);margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <strong style="font-size:0.88rem;">Waze – navigace po zastávkách</strong>
+            <div class="hint">Waze nepodporuje odkazy s více body najednou – stačí klepnout na další bod cesty:</div>
+          </div>
+        </div>
+        <div class="waze-stops-list" id="modal-waze-stops"></div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--border);">
+        <span class="hint">Chcete trasu nahrát offline (Mapy.com / Garmin / OsmAnd)?</span>
+        <button type="button" class="btn btn-sm btn-forest-soft" id="modal-btn-gpx">Stáhnout GPX soubor</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

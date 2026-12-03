@@ -1,0 +1,596 @@
+/* ==========================================================================
+   RoadTripník – Databáze míst pro našeptávač, aktuálních cen PHM v Evropě,
+   mýta, zastávek, kempů, restaurací, pravidel zemí a GPS souřadnic.
+   ========================================================================== */
+
+window.ROADTRIPNIK_DATA = (() => {
+  const VEHICLE_PROFILES = {
+    car: { id: 'car', name: 'Běžné auto', consumption: 6.5, speed: 90, defaultTrailer: false, tankLiters: 55 },
+    rooftop: { id: 'rooftop', name: 'Auto + střešní stan', consumption: 8.2, speed: 85, defaultTrailer: false, tankLiters: 60 },
+    caravan: { id: 'caravan', name: 'Karavan / obytňák', consumption: 10.5, speed: 75, defaultTrailer: true, tankLiters: 75 }
+  };
+
+  const ALL_COUNTRIES = ['CZ', 'AT', 'SI', 'HR', 'SK', 'PL', 'HU', 'IT', 'DE', 'BA', 'ME'];
+
+  // Aktuální orientační ceny PHM v Evropě (EUR/l, podzim 2026, data EK Weekly Oil Bulletin)
+  // + dálniční přirážka a praktický tip pro tankování v dané zemi
+  const FUEL_PRICES = {
+    CZ: {
+      petrol95: 1.53,
+      diesel: 1.72,
+      lpg: 0.72,
+      highwayExtra: 0.14,
+      tip: 'Před odjezdem dotankujte plnou mimo dálnici (např. Mikulov, Břeclav, Rozvadov) – vyplatí se oproti dálnicím v AT, DE i IT.'
+    },
+    AT: {
+      petrol95: 1.57,
+      diesel: 1.92,
+      lpg: 0.98,
+      highwayExtra: 0.48,
+      tip: 'NIKDY netankujte přímo na rakouské dálnici (přirážka +10 až +14 Kč/l)! Stačí sjet 2 km do nejbližší obce (JET, Hofer Diskont, Avanti).'
+    },
+    SI: {
+      petrol95: 1.54,
+      diesel: 1.79,
+      lpg: 0.85,
+      highwayExtra: 0.28,
+      tip: 'Ve Slovinsku jsou ceny státem regulované POUZE mimo dálnice! Sjeďte na sjezdu (Maribor, Ptuj, Postojna) a natankujte za skvělou cenu.'
+    },
+    HR: {
+      petrol95: 1.61,
+      diesel: 1.92,
+      lpg: 0.82,
+      highwayExtra: 0.04,
+      tip: 'Chorvatsko má jednotné regulované ceny základního paliva i na dálnicích (INA, Crodux, Petrol) – pozor jen na dražší prémiová paliva „Class Plus“!'
+    },
+    SK: {
+      petrol95: 1.57,
+      diesel: 1.84,
+      lpg: 0.74,
+      highwayExtra: 0.16,
+      tip: 'Ceny jsou blízko českým, na dálnici D1/D2 bývá palivo o 3–4 Kč/l dražší než ve městech.'
+    },
+    PL: {
+      petrol95: 1.31,
+      diesel: 1.62,
+      lpg: 0.68,
+      highwayExtra: 0.18,
+      tip: 'Jedno z nejlevnějších paliv v EU! Pokud jedete přes Polsko, určitě dotankujte plnou před opuštěním země (Orlen, Circle K mimo dálnici).'
+    },
+    HU: {
+      petrol95: 1.58,
+      diesel: 1.84,
+      lpg: 0.86,
+      highwayExtra: 0.18,
+      tip: 'Mimo dálnice v Maďarsku natankujete za slušnou cenu (MOL, Auchan). Na dálnici M1/M7 jsou ceny citelně vyšší.'
+    },
+    IT: {
+      petrol95: 1.94,
+      diesel: 2.18,
+      lpg: 0.78,
+      highwayExtra: 0.30,
+      tip: 'Drahý benzín i nafta! Vždy volte samoobslužný stojan „SELF“ (obsluha „SERVITO“ přidá +5 Kč/l) a vyhněte se čerpačkám na autostrádě. LPG je naopak levné.'
+    },
+    DE: {
+      petrol95: 1.95,
+      diesel: 2.11,
+      lpg: 1.04,
+      highwayExtra: 0.42,
+      tip: 'Německé dálniční pumpy (Autobahntankstelle) patří k nejdražším v Evropě! Sjeďte k Autohofu u sjezdu nebo natankujte ještě v ČR/PL/AT mimo dálnici.'
+    },
+    BA: {
+      petrol95: 1.34,
+      diesel: 1.48,
+      lpg: 0.69,
+      highwayExtra: 0.05,
+      tip: 'Suverénně nejlevnější palivo na Balkáně! Při cestě k jižnímu Jadranu nebo do Černé Hory se vyplatí vzít plnou v Bosně (Energopetrol, INA, Gazprom).'
+    },
+    ME: {
+      petrol95: 1.49,
+      diesel: 1.62,
+      lpg: 0.75,
+      highwayExtra: 0.03,
+      tip: 'Ceny jsou státem regulované a jednotné po celé zemi (Eko, INA, Petrol) – výhodnější než v Chorvatsku i Itálii.'
+    }
+  };
+
+  // Tranzitní koridory mezi zeměmi pro automatickou detekci průjezdních zemí
+  const CORRIDOR_TRANSIT = {
+    'CZ-HR': ['AT', 'SI'],
+    'CZ-SI': ['AT'],
+    'CZ-IT': ['AT'],
+    'CZ-BA': ['AT', 'SI', 'HR'],
+    'CZ-ME': ['AT', 'SI', 'HR'],
+    'CZ-HU': ['SK'],
+    'SK-HR': ['HU'],
+    'SK-SI': ['AT'],
+    'SK-IT': ['AT'],
+    'SK-BA': ['HU', 'HR'],
+    'SK-ME': ['HU', 'HR'],
+    'PL-HR': ['CZ', 'AT', 'SI'],
+    'PL-SI': ['CZ', 'AT'],
+    'PL-IT': ['CZ', 'AT'],
+    'PL-AT': ['CZ'],
+    'PL-HU': ['SK'],
+    'DE-HR': ['AT', 'SI'],
+    'DE-SI': ['AT'],
+    'DE-IT': ['AT'],
+    'AT-HR': ['SI'],
+    'AT-BA': ['SI', 'HR'],
+    'AT-ME': ['SI', 'HR'],
+    'SI-BA': ['HR'],
+    'SI-ME': ['HR'],
+    'HU-ME': ['HR', 'BA'],
+    'HU-BA': ['HR'],
+    'IT-HR': ['SI'],
+    'HR-ME': []
+  };
+
+  // Rozsáhlá databáze míst pro okamžitý našeptávač (města, regiony, ostrovy, hraniční přechody)
+  const PLACES_DB = [
+    // CZ
+    { name: 'Brno', region: 'Jihomoravský kraj', country: 'CZ', coords: [49.1951, 16.6068] },
+    { name: 'Praha', region: 'Hlavní město', country: 'CZ', coords: [50.0755, 14.4378] },
+    { name: 'Ostrava', region: 'Moravskoslezský kraj', country: 'CZ', coords: [49.8209, 18.2625] },
+    { name: 'Olomouc', region: 'Olomoucký kraj', country: 'CZ', coords: [49.5938, 17.2509] },
+    { name: 'Plzeň', region: 'Plzeňský kraj', country: 'CZ', coords: [49.7384, 13.3736] },
+    { name: 'České Budějovice', region: 'Jihočeský kraj', country: 'CZ', coords: [48.9745, 14.4743] },
+    { name: 'Hradec Králové', region: 'Královéhradecký kraj', country: 'CZ', coords: [50.2104, 15.8252] },
+    { name: 'Pardubice', region: 'Pardubický kraj', country: 'CZ', coords: [50.0343, 15.7812] },
+    { name: 'Liberec', region: 'Liberecký kraj', country: 'CZ', coords: [50.7663, 15.0543] },
+    { name: 'Zlín', region: 'Zlínský kraj', country: 'CZ', coords: [49.2244, 17.6628] },
+    { name: 'Luhačovice', region: 'Zlínský kraj (lázně)', country: 'CZ', coords: [49.0998, 17.7575] },
+    { name: 'Polichno', region: 'Zlínský kraj (u Luhačovic)', country: 'CZ', coords: [49.0802, 17.7163] },
+    { name: 'Uherský Brod', region: 'Zlínský kraj', country: 'CZ', coords: [49.0251, 17.6472] },
+    { name: 'Uherské Hradiště', region: 'Zlínský kraj', country: 'CZ', coords: [49.0698, 17.4597] },
+    { name: 'Otrokovice', region: 'Zlínský kraj', country: 'CZ', coords: [49.2094, 17.5309] },
+    { name: 'Vizovice', region: 'Zlínský kraj', country: 'CZ', coords: [49.2225, 17.8544] },
+    { name: 'Slavičín', region: 'Zlínský kraj', country: 'CZ', coords: [49.0877, 17.8736] },
+    { name: 'Bojkovice', region: 'Zlínský kraj', country: 'CZ', coords: [49.0389, 17.8161] },
+    { name: 'Valašské Klobouky', region: 'Zlínský kraj', country: 'CZ', coords: [49.1400, 18.0075] },
+    { name: 'Vsetín', region: 'Zlínský kraj', country: 'CZ', coords: [49.3387, 17.9962] },
+    { name: 'Valašské Meziříčí', region: 'Zlínský kraj', country: 'CZ', coords: [49.4718, 17.9711] },
+    { name: 'Rožnov pod Radhoštěm', region: 'Zlínský kraj', country: 'CZ', coords: [49.4585, 18.1430] },
+    { name: 'Kroměříž', region: 'Zlínský kraj', country: 'CZ', coords: [49.2979, 17.3931] },
+    { name: 'Přerov', region: 'Olomoucký kraj', country: 'CZ', coords: [49.4551, 17.4509] },
+    { name: 'Prostějov', region: 'Olomoucký kraj', country: 'CZ', coords: [49.4719, 17.1118] },
+    { name: 'Šumperk', region: 'Olomoucký kraj', country: 'CZ', coords: [49.9653, 16.9706] },
+    { name: 'Hodonín', region: 'Jihomoravský kraj', country: 'CZ', coords: [48.8489, 17.1324] },
+    { name: 'Kyjov', region: 'Jihomoravský kraj', country: 'CZ', coords: [49.0102, 17.1225] },
+    { name: 'Vyškov', region: 'Jihomoravský kraj', country: 'CZ', coords: [49.2775, 16.9990] },
+    { name: 'Blansko', region: 'Jihomoravský kraj', country: 'CZ', coords: [49.3631, 16.6445] },
+    { name: 'Opava', region: 'Moravskoslezský kraj', country: 'CZ', coords: [49.9387, 17.9026] },
+    { name: 'Frýdek-Místek', region: 'Moravskoslezský kraj', country: 'CZ', coords: [49.6856, 18.3504] },
+    { name: 'Nový Jičín', region: 'Moravskoslezský kraj', country: 'CZ', coords: [49.5943, 18.0103] },
+    { name: 'Jihlava', region: 'Kraj Vysočina', country: 'CZ', coords: [49.3961, 15.5912] },
+    { name: 'Třebíč', region: 'Kraj Vysočina', country: 'CZ', coords: [49.2149, 15.8817] },
+    { name: 'Ústí nad Labem', region: 'Ústecký kraj', country: 'CZ', coords: [50.6607, 14.0323] },
+    { name: 'Teplice', region: 'Ústecký kraj', country: 'CZ', coords: [50.6404, 13.8245] },
+    { name: 'Most', region: 'Ústecký kraj', country: 'CZ', coords: [50.5030, 13.6362] },
+    { name: 'Karlovy Vary', region: 'Karlovarský kraj', country: 'CZ', coords: [50.2319, 12.8712] },
+    { name: 'Tábor', region: 'Jihočeský kraj', country: 'CZ', coords: [49.4144, 14.6578] },
+    { name: 'Písek', region: 'Jihočeský kraj', country: 'CZ', coords: [49.3088, 14.1475] },
+    { name: 'Mladá Boleslav', region: 'Středočeský kraj', country: 'CZ', coords: [50.4113, 14.9032] },
+    { name: 'Kolín', region: 'Středočeský kraj', country: 'CZ', coords: [50.0281, 15.2006] },
+    { name: 'Trutnov', region: 'Královéhradecký kraj', country: 'CZ', coords: [50.5610, 15.9127] },
+    { name: 'Náchod', region: 'Královéhradecký kraj', country: 'CZ', coords: [50.4167, 16.1629] },
+    { name: 'Mikulov', region: 'Jižní Morava (přechod AT)', country: 'CZ', coords: [48.8056, 16.6378] },
+    { name: 'Znojmo', region: 'Jižní Morava', country: 'CZ', coords: [48.8555, 16.0488] },
+    { name: 'Břeclav', region: 'Jižní Morava (D2)', country: 'CZ', coords: [48.7590, 16.8820] },
+    { name: 'Český Krumlov', region: 'Jižní Čechy', country: 'CZ', coords: [48.8127, 14.3175] },
+    { name: 'Lipno nad Vltavou', region: 'Šumava', country: 'CZ', coords: [48.6391, 14.2286] },
+    // AT
+    { name: 'Vídeň (Wien)', region: 'Rakousko', country: 'AT', coords: [48.2082, 16.3738] },
+    { name: 'Štýrský Hradec (Graz)', region: 'Štýrsko', country: 'AT', coords: [47.0707, 15.4395] },
+    { name: 'Linec (Linz)', region: 'Horní Rakousko', country: 'AT', coords: [48.3069, 14.2858] },
+    { name: 'Salzburg', region: 'Salcbursko', country: 'AT', coords: [47.8095, 13.0550] },
+    { name: 'Innsbruck', region: 'Tyrolsko', country: 'AT', coords: [47.2692, 11.4041] },
+    { name: 'Villach', region: 'Korutany', country: 'AT', coords: [46.6111, 13.8558] },
+    { name: 'Klagenfurt (Wörthersee)', region: 'Korutany', country: 'AT', coords: [46.6247, 14.3053] },
+    { name: 'Zell am See', region: 'Salcbursko', country: 'AT', coords: [47.3235, 12.7968] },
+    { name: 'Hallstatt', region: 'Solná komora', country: 'AT', coords: [47.5622, 13.6493] },
+    { name: 'Schladming (Dachstein)', region: 'Štýrsko', country: 'AT', coords: [47.3924, 13.6869] },
+    { name: 'Grossglockner (Heiligenblut)', region: 'Korutany / Alpy', country: 'AT', coords: [47.0397, 12.8427] },
+    // SI
+    { name: 'Maribor', region: 'Slovinsko (tah HR)', country: 'SI', coords: [46.5547, 15.6459] },
+    { name: 'Lublaň (Ljubljana)', region: 'Slovinsko', country: 'SI', coords: [46.0569, 14.5058] },
+    { name: 'Jezero Bled', region: 'Julské Alpy', country: 'SI', coords: [46.3683, 14.1146] },
+    { name: 'Bohinjské jezero', region: 'Triglavský NP', country: 'SI', coords: [46.2835, 13.8602] },
+    { name: 'Bovec / Kobarid (Soča)', region: 'Údolí řeky Soči', country: 'SI', coords: [46.2475, 13.5790] },
+    { name: 'Piran / Portorož', region: 'Slovinské pobřeží', country: 'SI', coords: [45.5283, 13.5683] },
+    { name: 'Koper', region: 'Slovinské pobřeží', country: 'SI', coords: [45.5481, 13.7302] },
+    { name: 'Ptuj', region: 'Východní Slovinsko', country: 'SI', coords: [46.4201, 15.8702] },
+    { name: 'Postojna', region: 'Kras (SI)', country: 'SI', coords: [45.7744, 14.2153] },
+    // HR
+    { name: 'Starigrad-Paklenica', region: 'Severní Dalmácie (HR)', country: 'HR', coords: [44.2943, 15.4397] },
+    { name: 'Zadar', region: 'Severní Dalmácie', country: 'HR', coords: [44.1194, 15.2314] },
+    { name: 'Plitvická jezera', region: 'Lika (HR)', country: 'HR', coords: [44.8654, 15.5820] },
+    { name: 'Záhřeb (Zagreb)', region: 'Chorvatsko', country: 'HR', coords: [45.8150, 15.9819] },
+    { name: 'Split', region: 'Střední Dalmácie', country: 'HR', coords: [43.5081, 16.4402] },
+    { name: 'Makarska', region: 'Makarská riviéra', country: 'HR', coords: [43.2969, 17.0178] },
+    { name: 'Živogošće (Živogoště)', region: 'Makarská riviéra', country: 'HR', coords: [43.1869, 17.1636], aliases: ['zivogoste', 'zivogosce', 'blato', 'mala duba', 'dole'] },
+    { name: 'Brela', region: 'Makarská riviéra', country: 'HR', coords: [43.3688, 16.9293] },
+    { name: 'Baška Voda', region: 'Makarská riviéra', country: 'HR', coords: [43.3569, 16.9495] },
+    { name: 'Tučepi', region: 'Makarská riviéra', country: 'HR', coords: [43.2683, 17.0558] },
+    { name: 'Podgora', region: 'Makarská riviéra', country: 'HR', coords: [43.2422, 17.0772] },
+    { name: 'Igrane', region: 'Makarská riviéra', country: 'HR', coords: [43.2003, 17.1419] },
+    { name: 'Drvenik', region: 'Makarská riviéra', country: 'HR', coords: [43.1536, 17.2481] },
+    { name: 'Zaostrog', region: 'Makarská riviéra', country: 'HR', coords: [43.1394, 17.2797] },
+    { name: 'Gradac', region: 'Makarská riviéra', country: 'HR', coords: [43.1056, 17.3408] },
+    { name: 'Orebić (Pelješac)', region: 'Jižní Dalmácie', country: 'HR', coords: [42.9856, 17.1753] },
+    { name: 'Dubrovník', region: 'Jižní Dalmácie', country: 'HR', coords: [42.6507, 18.0944] },
+    { name: 'Šibenik', region: 'Dalmácie', country: 'HR', coords: [43.7350, 15.8952] },
+    { name: 'Vodice', region: 'Severní Dalmácie', country: 'HR', coords: [43.7608, 15.7789] },
+    { name: 'Primošten', region: 'Střední Dalmácie', country: 'HR', coords: [43.5861, 15.9228] },
+    { name: 'Rogoznica', region: 'Střední Dalmácie', country: 'HR', coords: [43.5247, 15.9675] },
+    { name: 'Trogir', region: 'Střední Dalmácie', country: 'HR', coords: [43.5164, 16.2502] },
+    { name: 'Omiš', region: 'Střední Dalmácie', country: 'HR', coords: [43.4447, 16.6886] },
+    { name: 'Biograd na Moru', region: 'Severní Dalmácie', country: 'HR', coords: [43.9383, 15.4453] },
+    { name: 'Pakoštane / Drage', region: 'Severní Dalmácie', country: 'HR', coords: [43.9117, 15.5094] },
+    { name: 'Nin / Vir', region: 'Severní Dalmácie', country: 'HR', coords: [44.2414, 15.1783] },
+    { name: 'Murter / Tisno', region: 'Severní Dalmácie', country: 'HR', coords: [43.8206, 15.5886] },
+    { name: 'Rijeka', region: 'Kvarner', country: 'HR', coords: [45.3271, 14.4422] },
+    { name: 'Crikvenica / Novi Vinodolski', region: 'Kvarner', country: 'HR', coords: [45.1769, 14.6928] },
+    { name: 'Senj / Karlobag', region: 'Kvarner / Velebit', country: 'HR', coords: [44.9894, 14.9058] },
+    { name: 'Pula / Medulin', region: 'Istrie', country: 'HR', coords: [44.8666, 13.8496] },
+    { name: 'Rovinj', region: 'Istrie', country: 'HR', coords: [45.0812, 13.6387] },
+    { name: 'Poreč / Novigrad / Umag', region: 'Istrie', country: 'HR', coords: [45.2272, 13.5947] },
+    { name: 'Rabac', region: 'Istrie', country: 'HR', coords: [45.0789, 14.1558] },
+    { name: 'Ostrov Krk (Baška / Punat)', region: 'Kvarner', country: 'HR', coords: [45.0258, 14.5756] },
+    { name: 'Ostrov Pag (Novalja)', region: 'Severní Dalmácie', country: 'HR', coords: [44.5578, 14.8866] },
+    { name: 'Ostrov Rab', region: 'Kvarner', country: 'HR', coords: [44.7569, 14.7603] },
+    { name: 'Ostrov Lošinj (Mali Lošinj)', region: 'Kvarner', country: 'HR', coords: [44.5306, 14.4686] },
+    { name: 'Ostrov Cres', region: 'Kvarner', country: 'HR', coords: [44.9600, 14.4083] },
+    { name: 'Ostrov Brač (Bol / Supetar)', region: 'Střední Dalmácie', country: 'HR', coords: [43.2617, 16.6550] },
+    { name: 'Ostrov Hvar', region: 'Střední Dalmácie', country: 'HR', coords: [43.1729, 16.4411] },
+    { name: 'Ostrov Korčula', region: 'Jižní Dalmácie', country: 'HR', coords: [42.9606, 17.1353] },
+    // SK
+    { name: 'Bratislava', region: 'Slovensko', country: 'SK', coords: [48.1486, 17.1077] },
+    { name: 'Žilina', region: 'Severní Slovensko', country: 'SK', coords: [49.2231, 18.7394] },
+    { name: 'Liptovský Mikuláš (Liptovská Mara)', region: 'Liptov', country: 'SK', coords: [49.0836, 19.6118] },
+    { name: 'Poprad / Vysoké Tatry', region: 'Tatry', country: 'SK', coords: [49.0614, 20.2980] },
+    { name: 'Košice', region: 'Východní Slovensko', country: 'SK', coords: [48.7164, 21.2611] },
+    { name: 'Banská Bystrica', region: 'Střední Slovensko', country: 'SK', coords: [48.7363, 19.1462] },
+    // PL
+    { name: 'Krakov (Kraków)', region: 'Malopolsko', country: 'PL', coords: [50.0647, 19.9450] },
+    { name: 'Zakopane', region: 'Polské Tatry', country: 'PL', coords: [49.2992, 19.9496] },
+    { name: 'Vratislav (Wrocław)', region: 'Dolní Slezsko', country: 'PL', coords: [51.1079, 17.0385] },
+    { name: 'Gdaňsk / Sopoty (Balt)', region: 'Pomořansko', country: 'PL', coords: [54.3520, 18.6466] },
+    { name: 'Karpacz (Krkonoše PL)', region: 'Dolní Slezsko', country: 'PL', coords: [50.7744, 15.7586] },
+    { name: 'Katovice (Katowice)', region: 'Slezsko', country: 'PL', coords: [50.2649, 19.0238] },
+    // HU
+    { name: 'Budapešť', region: 'Maďarsko', country: 'HU', coords: [47.4979, 19.0402] },
+    { name: 'Balaton (Siófok / Balatonfüred)', region: 'Balaton', country: 'HU', coords: [46.9062, 18.0558] },
+    { name: 'Győr', region: 'Severozápadní HU', country: 'HU', coords: [47.6875, 17.6504] },
+    // IT
+    { name: 'Lago di Garda (Peschiera / Riva)', region: 'Severní Itálie', country: 'IT', coords: [45.5764, 10.7069] },
+    { name: 'Benátky / Cavallino (Jadran)', region: 'Benátsko', country: 'IT', coords: [45.4408, 12.3155] },
+    { name: 'Bibione / Caorle / Grado', region: 'Severní Jadran IT', country: 'IT', coords: [45.6361, 13.0581] },
+    { name: 'Terst (Trieste)', region: 'Furlansko', country: 'IT', coords: [45.6495, 13.7768] },
+    { name: 'Cortina d’Ampezzo (Dolomity)', region: 'Dolomity', country: 'IT', coords: [46.5405, 12.1357] },
+    { name: 'Bolzano (Jižní Tyrolsko)', region: 'Dolomity', country: 'IT', coords: [46.4983, 11.3548] },
+    { name: 'Verona', region: 'Benátsko', country: 'IT', coords: [45.4384, 10.9916] },
+    { name: 'Florencie (Toskánsko)', region: 'Toskánsko', country: 'IT', coords: [43.7696, 11.2558] },
+    { name: 'Tarvisio', region: 'Julské Alpy IT', country: 'IT', coords: [46.5050, 13.5776] },
+    // DE
+    { name: 'Mnichov (München)', region: 'Bavorsko', country: 'DE', coords: [48.1351, 11.5820] },
+    { name: 'Drážďany (Dresden)', region: 'Sasko', country: 'DE', coords: [51.0504, 13.7373] },
+    { name: 'Řezno (Regensburg)', region: 'Bavorsko', country: 'DE', coords: [49.0134, 12.1016] },
+    { name: 'Berchtesgaden / Königssee', region: 'Bavorské Alpy', country: 'DE', coords: [47.6302, 13.0017] },
+    { name: 'Füssen (Neuschwanstein)', region: 'Allgäu', country: 'DE', coords: [47.5696, 10.7004] },
+    { name: 'Norimberk (Nürnberg)', region: 'Bavorsko', country: 'DE', coords: [49.4521, 11.0767] },
+    // BA
+    { name: 'Mostar', region: 'Hercegovina (BA)', country: 'BA', coords: [43.3438, 17.8078] },
+    { name: 'Sarajevo', region: 'Bosna a Hercegovina', country: 'BA', coords: [43.8563, 18.4131] },
+    { name: 'Jajce', region: 'Střední Bosna', country: 'BA', coords: [44.3420, 17.2706] },
+    // ME
+    { name: 'Kotor (Boka Kotorská)', region: 'Černá Hora', country: 'ME', coords: [42.4247, 18.7712] },
+    { name: 'Budva', region: 'Jadranské pobřeží ME', country: 'ME', coords: [42.2911, 18.8403] },
+    { name: 'Žabljak (NP Durmitor)', region: 'Severní Černá Hora', country: 'ME', coords: [43.1545, 19.1233] }
+  ];
+
+  const COUNTRIES = {
+    CZ: {
+      code: 'CZ', name: 'Česko', speeds: { city: 50, road: 90, highway: 130, trailer: 80 }, speedsText: '50 / 90 / 130 (přívěs 80)',
+      calcToll(days, hasTrailer, rates, opts) {
+        if (opts && opts.hasCzAnnual) return { label: 'Roční známka (již mám)', detail: 'Zahrnuto jako 0 Kč – vlastní platná e-známka.', amountCZK: 0, amountEUR: 0, surchargeNote: null };
+        const is10 = days <= 10, czk = is10 ? 290 : 460;
+        return { label: is10 ? 'Elektronická známka 10 dní' : 'Elektronická známka 30 dní', detail: hasTrailer ? 'Přívěs v ČR nevyžaduje druhou známku (pokud tažné auto ≤ 3,5 t).' : 'Platí pro vozidla do 3,5 t (edalnice.cz).', amountCZK: czk, amountEUR: czk / rates.EUR, surchargeNote: hasTrailer ? 'Vozidlo nad 3,5 t (obytňák) podléhá výkonovému mýtu (OBU).' : null };
+      },
+      rules: {
+        bans: 'Autokamery jsou povoleny pro osobní účely (nesmí bránit výhledu). Aktivní antiradary (rušičky) zakázány, Waze tolerováno. Alkohol 0,0 ‰.',
+        wildCamping: 'Volné kempování (oheň, markýza, židle) zakázáno. Nouzové přespání v autě (1 noc bez kempování) mimo CHKO/NP bývá tolerováno.',
+        equipment: 'Reflexní vesta, trojúhelník, autolékárnička. Od listopadu do března zimní pneu při sněhu/ledu. Známka čistě elektronická (edalnice.cz).',
+        trailer: 'S přívěsem max. 80 km/h (100 km/h jen dle TP). Pozor na celkovou hmotnost soupravy > 3,5 t (nutné B96 nebo B+E).',
+        dog: 'Pes musí být v autě zajištěn. Před cestou do zahraničí vyřiďte Europas, čip a očkování proti vzteklině (min. 21 dní před odjezdem).',
+        drone: 'Registrace u ÚCL (dron.caa.cz), štítek na dronu. Zákaz letu v národních parcích bez povolení a v CTR letišť.'
+      }
+    },
+    AT: {
+      code: 'AT', name: 'Rakousko', speeds: { city: 50, road: 100, highway: 130, trailer: '80–100' }, speedsText: '50 / 100 / 130 (přívěs 80–100)',
+      calcToll(days, hasTrailer, rates) {
+        let baseEur, label;
+        if (days <= 1) { baseEur = 9.60; label = 'Digitální známka 1 den'; }
+        else if (days <= 10) { baseEur = 12.80; label = 'Digitální známka 10 dní'; }
+        else { baseEur = 32.00; label = 'Digitální známka 2 měsíce'; }
+        const totalEur = baseEur + (hasTrailer ? 42.00 : 0);
+        return { label, detail: days > 10 ? 'POZOR: 2měsíční digitální známka koupená online soukromou osobou platí až za 18 dní!' : '1denní a 10denní digitální známka ASFINAG platí okamžitě.', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Odhad GO-Box (+42 € tam a zpět) pro obytňák > 3,5 t. Auto ≤ 3,5 t s přívěsem druhou známku neplatí.' : null };
+      },
+      rules: {
+        bans: 'Autokamery jsou v Rakousku přísně omezeny (DSGVO – pokuty až 10 000 €, doporučeno kameru sundat nebo vypnout!). Antiradary zakázány, hlásiče radarů raději vypnout.',
+        wildCamping: 'Kempování nadivoko zakázáno (přísně v Tyrolsku, Korutanech a u jezer – pokuty až 14 500 €). Mimo obce a CHKO jen krátké nouzové přespání na 1 noc.',
+        equipment: 'Reflexní vesty pro celou posádku v kabině, trojúhelník, lékárnička. DŮLEŽITÉ: 2měsíční/roční digitální známka koupená online soukromou osobou má 18denní ochrannou lhůtu! Pro okamžitou platnost kupte na benzince nebo jako podnikatel.',
+        trailer: 'S brzděným přívěsem > 750 kg max. 80 km/h. ZÁKAZ PRO PŘÍVĚSY na strmých průsmycích: Wurzenpass (18 %), Loiblpass (17 %), Turracher Höhe, Katschberg B99, Zirler Berg!',
+        dog: 'Europas, čip, vzteklina. POZOR: V rakouské MHD, vlacích a na VŠECH lanovkách je povinný náhubek (Maulkorb) a vodítko – bez náhubku vás do lanovky nepustí!',
+        drone: 'Registrace u Austro Control (dronespace.at) a povinné pojištění odpovědnosti dronu. Zákaz v národních parcích (Hohe Tauern), u heliportů a nad davy.'
+      }
+    },
+    SI: {
+      code: 'SI', name: 'Slovinsko', speeds: { city: 50, road: 90, highway: 130, trailer: '80–100' }, speedsText: '50 / 90 / 130 (přívěs 80–100)',
+      calcToll(days, hasTrailer, rates) {
+        const is7 = days <= 7, baseEur = is7 ? 16.00 : 32.00, totalEur = hasTrailer ? baseEur * 2 : baseEur;
+        return { label: hasTrailer ? (is7 ? 'E-vinjeta 7 dní (třída 2B)' : 'E-vinjeta 30 dní (třída 2B)') : (is7 ? 'E-vinjeta 7 dní (třída 2A)' : 'E-vinjeta 30 dní (třída 2A)'), detail: 'Elektronická známka na SPZ (evinjeta.dars.si), platí okamžitě. Při cestě 8+ dní je nutná 30denní.', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Navýšení na třídu 2B (výška nad přední nápravou ≥ 1,3 m / obytňák = 2× cena).' : null };
+      },
+      rules: {
+        bans: 'Autokamery tolerovány pro soukromé účely (nezveřejňovat SPZ). Antiradary zakázány. Alkohol max. 0,5 ‰ (mladí řidiči 0,0 ‰).',
+        wildCamping: 'Kempování nadivoko i přespávání v autě mimo kempy a PZA je PŘÍSNĚ ZAKÁZÁNO, zejména v Triglavském NP, u Bledu a pobřeží (pokuty 200–500 €).',
+        equipment: 'Reflexní vesty pro celou posádku, trojúhelník, lékárnička, náhradní žárovky. Celoroční svícení povinné. Hlídejte výšku 1,30 m pro třídu 2B.',
+        trailer: 'Na dálnici max. 100 km/h (souprava do 3,5 t), jinak 80 km/h. ZÁKAZ PRO KARAVANY na průsmyku Vršič a Mangartské silnici.',
+        dog: 'Europas, čip, vzteklina. Na veřejných místech a v Triglavském NP povinné vodítko.',
+        drone: 'EASA registrace, ověřit zóny u CAA Slovenia. Přísný zákaz v Triglavském NP, nad Vintgarem, hradem Bled a nad plážemi.'
+      }
+    },
+    HR: {
+      code: 'HR', name: 'Chorvatsko', speeds: { city: 50, road: 90, highway: 130, trailer: 90 }, speedsText: '50 / 90 / 130 (přívěs 90)',
+      calcToll(days, hasTrailer, rates) {
+        const totalEur = (hasTrailer ? 43.50 : 28.00) * 2;
+        return { label: hasTrailer ? 'Úsekové mýto kat. II/III (2× tam a zpět)' : 'Úsekové mýto kat. I (2× tam a zpět)', detail: 'Orientačně trasa Macelj/Goričan ↔ Zadar (HAC). Platba kartou, hotově nebo ENC (-21,7 %).', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Vyšší mýtná kategorie II/III pro soupravu s přívěsem / obytňák (+31 € tam a zpět).' : null };
+      },
+      rules: {
+        bans: 'Autokamery povoleny. Antiradary zakázány. Telefon jen s hands-free. Alkohol max. 0,5 ‰ (do 24 let 0,0 ‰).',
+        wildCamping: 'Kempování nadivoko i přespání v autě/střešním stanu mimo kempy je PŘÍSNĚ ZAKÁZÁNO po celé zemi (noční kontroly, pokuty 200–400 €/os.).',
+        equipment: 'Reflexní vesta, trojúhelník (u soupravy s přívěsem DVA trojúhelníky!), lékárnička, náhradní žárovky, přídavná zrcátka pro karavan.',
+        trailer: 'S přívěsem max. 90 km/h na dálnici, 80 km/h mimo obec. Nutné 2 trojúhelníky! Pozor na vítr Bora u Sveti Rok a Maslenického mostu.',
+        dog: 'Europas, čip, vzteklina. Zákaz psů na běžné pláže – využívejte psí pláže (Plaža za pse). Zákaz teriérů typu bull bez FCI PP.',
+        drone: 'Povinná registrace v portálu AMC Portal (CCAA) a nahlášení letu před vzletem! Přísný zákaz v NP Plitvice, Krka, Paklenica a nad plážemi.'
+      }
+    },
+    SK: {
+      code: 'SK', name: 'Slovensko', speeds: { city: 50, road: 90, highway: 130, trailer: 90 }, speedsText: '50 / 90 / 130 (přívěs 90)',
+      calcToll(days, hasTrailer, rates) {
+        const is10 = days <= 10, single = is10 ? 10.80 : 17.10, totalEur = hasTrailer ? single * 2 : single;
+        return { label: is10 ? 'E-známka 10 dní' : 'E-známka 30 dní', detail: 'Elektronická známka na SPZ (eznamka.sk).', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? `Automaticky připočtena 2. známka pro přívěs O2 (+${single.toFixed(2)} €) – na SK povinná u soupravy > 3,5 t!` : null };
+      },
+      rules: {
+        bans: 'Autokamery nesmí bránit výhledu. Antiradary zakázány (pokuta až 300 €). Alkohol 0,0 ‰!',
+        wildCamping: 'V národních parcích (TANAP, Malá Fatra, Slovenský ráj) a CHKO (od 3. st.) nocování mimo vyhrazená místa zakázáno.',
+        equipment: 'Vesty pro celou posádku v kabině, lékárnička, trojúhelník, rezerva/opravná sada. Celoroční svícení.',
+        trailer: 'Max. 90 km/h. DŮLEŽITÉ: U soupravy nad 3,5 t musíte koupit DRUHOU dálniční známku na SPZ přívěsu (O2)!',
+        dog: 'Europas, čip, vzteklina. V TANAPu povoleno jen na vodítku a na vybraných trasách.',
+        drone: 'EASA registrace, ochranná pásma letišť a zákaz letu v NP bez souhlasu správy.'
+      }
+    },
+    PL: {
+      code: 'PL', name: 'Polsko', speeds: { city: 50, road: 90, highway: 140, trailer: 80 }, speedsText: '50 / 90 / 140 (přívěs 80)',
+      calcToll(days, hasTrailer, rates) {
+        const totalPln = 120 + (hasTrailer ? 140 : 0), czk = totalPln * rates.PLN;
+        return { label: hasTrailer ? `Koncesní mýto + e-TOLL (${totalPln} PLN)` : `Koncesní dálnice A1/A2/A4 (~${totalPln} PLN)`, detail: `Státní dálnice do 3,5 t zdarma. Kurz ${rates.PLN.toFixed(2)} CZK/PLN.`, amountCZK: czk, amountEUR: czk / rates.EUR, surchargeNote: hasTrailer ? 'Souprava nad 3,5 t musí v Polsku platit elektronické mýto e-TOLL PL na všech dálnicích!' : null };
+      },
+      rules: {
+        bans: 'Autokamery povoleny. Antiradary zakázány. Alkohol max. 0,2 ‰. Celoroční svícení.',
+        wildCamping: 'Program „Zanocuj w lesie“ umožňuje bezplatné nocování v označených lesích. U Baltu a v NP zakázáno.',
+        equipment: 'Hasicí přístroj (cizincům silně doporučen), trojúhelník, reflexní vesta.',
+        trailer: 'Max. 80 km/h na dálnici, 70 km/h mimo obec. Soupravy nad 3,5 t povinně podléhají e-TOLL PL.',
+        dog: 'Europas, čip, vzteklina. Do většiny polských NP (včetně polských Tater – TPN) je vstup se psem zakázán!',
+        drone: 'Před každým vzletem povinný check-in v aplikaci DroneTower (PAŻP). Zákaz v NP bez povolení.'
+      }
+    },
+    HU: {
+      code: 'HU', name: 'Maďarsko', speeds: { city: 50, road: 90, highway: 130, trailer: 80 }, speedsText: '50 / 90 / 130 (přívěs 80)',
+      calcToll(days, hasTrailer, rates) {
+        const is10 = days <= 10, baseEur = is10 ? 18.00 : 28.50, totalEur = hasTrailer ? baseEur * 2 : baseEur;
+        return { label: is10 ? 'E-Matrica D1 – 10 dní' : 'E-Matrica D1 – 30 dní', detail: 'Elektronická známka na SPZ (nemzetiutdij.hu). Uschovejte doklad 2 roky!', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? `Známka kat. U pro přívěs (+${baseEur.toFixed(2)} €) u dodávek/obytňáků kat. D2.` : null };
+      },
+      rules: {
+        bans: 'Autokamery omezeny (nezveřejňovat osoby). Antiradary zakázány. Alkohol přísně 0,0 ‰!',
+        wildCamping: 'Zakázáno v NP a u Balatonu. Mimo chráněná území tolerováno 24h přespání bez kempování.',
+        equipment: 'Vesty pro všechny v kabině, trojúhelník, lékárnička typu B, náhradní žárovky.',
+        trailer: 'Max. 80 km/h na dálnici, 70 km/h mimo obec. Dodávky/obytňáky (D2) potřebují pro přívěs známku U.',
+        dog: 'Europas, čip, vzteklina. U Balatonu využívejte vyhrazené psí pláže (Fonyód, Keszthely).',
+        drone: 'V obydlených oblastech vyžadováno povolení a aplikace mydronespace + EASA registrace.'
+      }
+    },
+    IT: {
+      code: 'IT', name: 'Itálie', speeds: { city: 50, road: 90, highway: 130, trailer: 80 }, speedsText: '50 / 90 / 130 (přívěs 80)',
+      calcToll(days, hasTrailer, rates) {
+        const totalEur = (hasTrailer ? 34.00 : 24.00) * 2;
+        return { label: hasTrailer ? 'Úsekové mýto třída 3/4 (2× tam a zpět)' : 'Úsekové mýto třída A (2× tam a zpět)', detail: 'Orientačně Tarvisio/Brenner ↔ severní Jadran nebo Garda.', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Vyšší sazba dle počtu náprav (3–4 nápravy, +20 € tam a zpět).' : null };
+      },
+      rules: {
+        bans: 'Autokamery povoleny. Antiradary zakázány. Pozor na ZTL zóny v centrech měst – automatické pokuty z kamer!',
+        wildCamping: 'Kempování nadivoko zakázáno. Výborně fungují levné „Area di Sosta Camper“ (stellplatzy).',
+        equipment: 'Vesty pro celou posádku, trojúhelník. Při přepravě kol vzadu povinná homologovaná šrafovaná tabule (50×50 cm)!',
+        trailer: 'Max. 80 km/h na dálnici, 70 km/h mimo obec! ZÁKAZ PRO KARAVANY v řadě dolomitských průsmyků (Stelvio, Gavia).',
+        dog: 'Europas, čip, vzteklina. Vždy mějte u sebe vodítko (max. 1,5 m) a náhubek. Skvělá síť psích pláží (Bau Beach).',
+        drone: 'Registrace na D-Flight (nutný italský QR kód na dron!) a povinné pojištění. Zákaz v Dolomitech, Benátkách a nad plážemi.'
+      }
+    },
+    DE: {
+      code: 'DE', name: 'Německo', speeds: { city: 50, road: 100, highway: '130*', trailer: '80–100' }, speedsText: '50 / 100 / dopor. 130 (přívěs 80–100)',
+      calcToll(days, hasTrailer) {
+        return { label: 'Dálnice zdarma (do 3,5 t)', detail: 'Osobní auta i soukromé obytné vozy neplatí dálniční poplatek.', amountEUR: 0, amountCZK: 0, surchargeNote: hasTrailer ? 'Soukromé obytňáky a karavany jsou od Toll Collect osvobozeny.' : null };
+      },
+      rules: {
+        bans: 'HLÁSIČE RADARŮ (vč. Waze/Blitzer.de v mobilu řidiče i spolujezdce!) jsou v DE PŘÍSNĚ ZAKÁZÁNY (pokuta 75 € + bod).',
+        wildCamping: 'Jednorázové přespání na parkovišti k obnově sil (max. 10 h, bez kempování) je legální.',
+        equipment: 'Lékárnička (DIN 13164), trojúhelník, vesta. Do center měst zelená ekologická známka (Umweltplakette).',
+        trailer: 'Max. 80 km/h (100 km/h jen s německou plaketou Tempo 100 po kontrole TÜV/DEKRA).',
+        dog: 'Europas, čip, vzteklina. Pozor na lokální omezení bojových plemen.',
+        drone: 'EASA registrace + pojištění. Zóny v aplikaci Dipul. Zákaz nad dálnicemi, železnicí, řekami a v NP.'
+      }
+    },
+    BA: {
+      code: 'BA', name: 'Bosna a Hercegovina', speeds: { city: 50, road: 80, highway: 130, trailer: 80 }, speedsText: '50 / 80 / 130 (přívěs 80)',
+      calcToll(days, hasTrailer, rates) {
+        const totalEur = hasTrailer ? 14.00 : 8.00;
+        return { label: hasTrailer ? 'Úsekové mýto A1 kat. II (2×)' : 'Úsekové mýto A1 kat. I (2×)', detail: 'Krátké dálniční úseky. Platba v BAM, EUR nebo kartou.', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Vyšší sazba kat. II pro soupravu/karavan.' : null };
+      },
+      rules: {
+        bans: 'Autokamery povoleny. Antiradary zakázány. Alkohol max. 0,3 ‰. Časté stacionární radary v obcích.',
+        wildCamping: 'Oficiálně zakázáno; v horách POZOR NA ZBYTKOVÁ MINOVÁ POLE mimo zpevněné a značené cesty!',
+        equipment: 'Zelená karta povinně na hranicích, pas doporučen, trojúhelník, lékárnička, vesta, žárovky, tažné lano! BA není v EU – vypněte data!',
+        trailer: 'Max. 80 km/h. Klikaté horské silnice s neosvětlenými tunely.',
+        dog: 'Europas, čip, vzteklina + před cestou ověřte titraci protilátek proti vzteklině pro zpětný návrat do EU!',
+        drone: 'Přísná regulace (BHDCA) – vyžaduje předchozí registraci a povolení.'
+      }
+    },
+    ME: {
+      code: 'ME', name: 'Černá Hora', speeds: { city: 50, road: 80, highway: 100, trailer: 80 }, speedsText: '50 / 80 / 100 (přívěs 80)',
+      calcToll(days, hasTrailer, rates) {
+        const totalEur = hasTrailer ? 26.00 : 12.00;
+        return { label: hasTrailer ? 'Tunel Sozina + trajekt Boka (souprava, 2×)' : 'Tunel Sozina + trajekt Boka (2×)', detail: 'Úsekové mýto A1, tunel Sozina nebo trajekt Kamenari–Lepetane.', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Zahrnut příplatek za délku soupravy na trajektu v Boce Kotorské.' : null };
+      },
+      rules: {
+        bans: 'Antiradary zakázány. Alkohol max. 0,3 ‰. Celoroční svícení. ME není v EU – vypněte mobilní roaming (kupte eSIM)!',
+        wildCamping: 'Zakázáno (přísné kontroly v NP Durmitor, Lovćen a u moře). Rodinné kempy stojí jen 12–25 €.',
+        equipment: 'Zelená karta na hranicích, cestovní pas, trojúhelník, vesta, lékárnička, žárovky. Platí se eurem (€).',
+        trailer: 'Max. 80 km/h. NEVHODNÉ PRO KARAVANY: Kotor Serpentine (25 úzkých zatáček) a Durmitor Ring!',
+        dog: 'Europas, čip, vzteklina + před cestou vyřiďte titraci protilátek proti vzteklině pro zpětný vstup do EU!',
+        drone: 'Dovoz dronu vyžaduje předchozí povolení ministerstva a registraci u ACV. Přísný zákaz v NP Durmitor a nad Kotorem.'
+      }
+    }
+  };
+
+  const ALPINE_TUNNELS = [
+    { id: 'karawanken', name: 'Karawankentunnel (A11 AT/SI)', desc: 'Hraniční tunel Villach ↔ Jesenice (Bled/Lublaň)', oneWayEur: 8.80, trailerExtraOneWay: 0 },
+    { id: 'tauern', name: 'Tauernautobahn (A10 Tauerntunnel + Katschberg)', desc: 'Hlavní alpský tah Salzburg ↔ Villach', oneWayEur: 14.50, trailerExtraOneWay: 0 },
+    { id: 'brenner', name: 'Brennerautobahn (A13 AT/IT)', desc: 'Průsmyk Innsbruck ↔ Brenner (Dolomity / Garda)', oneWayEur: 12.00, trailerExtraOneWay: 0 },
+    { id: 'pyhrn', name: 'Pyhrnautobahn (A9 Bosruck + Gleinalm)', desc: 'Trasa Linz ↔ Graz', oneWayEur: 18.50, trailerExtraOneWay: 0 },
+    { id: 'ferry_hr', name: 'Trajekt Jadrolinija (Pag / Krk–Cres / Brač)', desc: 'Ostrovní převoz – při soupravě automatický příplatek za délku', oneWayEur: 26.00, trailerExtraOneWay: 22.00 }
+  ];
+
+  const POIS = [
+    { id: 'poi_mikulov', name: 'Mikulov – Svatý kopeček a zámek', country: 'CZ', category: 'mesta', detourKm: 5, coords: [48.8056, 16.6378], corridor: 'Tah Brno → Vídeň (D52)', desc: 'Ideální první pauza před hranicí, káva na náměstí a výhled na Pálavu.' },
+    { id: 'poi_lednice', name: 'Lednicko-valtický areál & Minaret', country: 'CZ', category: 'mesta', detourKm: 11, coords: [48.8017, 16.8055], corridor: 'Tah D2 / D52 jižní Morava', desc: 'Zámecký park UNESCO, procházka kolem rybníků, velké parkoviště.' },
+    { id: 'poi_krumlov', name: 'Český Krumlov – zámecká zahrada', country: 'CZ', category: 'mesta', detourKm: 18, coords: [48.8127, 14.3175], corridor: 'Tah Č. Budějovice → Linz', desc: 'Historické meandry Vltavy před přejezdem do Rakouska.' },
+    { id: 'poi_graz', name: 'Štýrský Hradec (Graz) – Schlossberg', country: 'AT', category: 'mesta', detourKm: 8, coords: [47.0757, 15.4375], corridor: 'Tah A2 / A9 Vídeň → Maribor', desc: 'Historické jádro kousek od dálnice, výtah ve skále na vyhlídku.' },
+    { id: 'poi_barenschutz', name: 'Soutěska Bärenschützklamm (Mixnitz)', country: 'AT', category: 'priroda', detourKm: 18, coords: [47.3340, 15.3887], corridor: 'Tah S35 / A9 u Grazu', desc: 'Legendární alpská soutěska se 164 žebříky nad vodopády.' },
+    { id: 'poi_grunersee', name: 'Zelené jezero (Grüner See, Tragöß)', country: 'AT', category: 'priroda', detourKm: 29, coords: [47.5422, 15.0558], corridor: 'Tah S6 Semmering → Bruck', desc: 'Smaragdové horské jezero obklopené stěnami Hochschwabu.' },
+    { id: 'poi_pyramidenkogel', name: 'Rozhledna Pyramidenkogel (Wörthersee)', country: 'AT', category: 'vyhlidky', detourKm: 14, coords: [46.6090, 14.1449], corridor: 'Tah A2 Graz → Villach', desc: 'Nejvyšší dřevěná rozhledna světa s panoramatem korutanských jezer.' },
+    { id: 'poi_hochosterwitz', name: 'Hrad Hochosterwitz', country: 'AT', category: 'mesta', detourKm: 22, coords: [46.7554, 14.4536], corridor: 'Tah S37 / A2 Korutany', desc: 'Monumentální hrad se 14 branami na vápencové skále.' },
+    { id: 'poi_liechtenstein', name: 'Soutěska Liechtensteinklamm', country: 'AT', category: 'priroda', detourKm: 12, coords: [47.3137, 13.1904], corridor: 'Tah A10 Salzburg → Villach', desc: 'Hluboká alpská soutěska s točitým schodištěm Helix.' },
+    { id: 'poi_hallstatt', name: 'Hallstatt & Skywalk', country: 'AT', category: 'vyhlidky', detourKm: 38, coords: [47.5622, 13.6493], corridor: 'Solná komora', desc: 'Ikonické alpské městečko a vyhlídka 360 m nad jezerem.' },
+    { id: 'poi_riesneralm', name: 'Vinařská stezka Südsteirische Weinstraße', country: 'AT', category: 'vyhlidky', detourKm: 10, coords: [46.6746, 15.5656], corridor: 'Tah A9 před hranicí SI', desc: '„Štýrské Toskánsko“ plné vinic a vyhlídek těsně před Slovinskem.' },
+    { id: 'poi_ptuj', name: 'Ptuj – nejstarší slovinské město', country: 'SI', category: 'mesta', detourKm: 9, coords: [46.4201, 15.8702], corridor: 'Tah A4 Maribor → Macelj', desc: 'Kouzelná zastávka pár minut z dálnice směr Záhřeb, hrad nad Drávou.' },
+    { id: 'poi_postojna', name: 'Postojnská jeskyně & Predjamský hrad', country: 'SI', category: 'priroda', detourKm: 8, coords: [45.7830, 14.2038], corridor: 'Tah A1 Lublaň → Koper', desc: 'Krasový systém s vláčkem a hrad vytesaný ve 123m skalní stěně.' },
+    { id: 'poi_bled', name: 'Jezero Bled & vyhlídka Ojstrica', country: 'SI', category: 'vyhlidky', detourKm: 12, coords: [46.3636, 14.0938], corridor: 'Tah A2 Karawanken → Lublaň', desc: 'Ostrov s kostelíkem, hrad na skále a 20min výšlap na Ojstricu.' },
+    { id: 'poi_vintgar', name: 'Soutěska Vintgar (řeka Radovna)', country: 'SI', category: 'priroda', detourKm: 16, coords: [46.3917, 14.0844], corridor: 'Tah A2 u Bledu', desc: 'Dřevěné lávky nad tyrkysovými peřejemi a vodopádem Šum.' },
+    { id: 'poi_lublan', name: 'Lublaň – Trojmostí a nábřeží', country: 'SI', category: 'mesta', detourKm: 6, coords: [46.0511, 14.5062], corridor: 'Křižovatka A1 / A2', desc: 'Kompaktní centrum ideální na 2hodinovou pauzu a dobrou kávu.' },
+    { id: 'poi_soca', name: 'Údolí řeky Soči & Velika Korita', country: 'SI', category: 'priroda', detourKm: 48, coords: [46.3385, 13.6497], corridor: 'Kranjska Gora / Bovec', desc: 'Ledovcová smaragdová řeka v kaňonu, ráj pro střešní stany.' },
+    { id: 'poi_piran', name: 'Piran – benátský mys a hradby', country: 'SI', category: 'mesta', detourKm: 20, coords: [45.5283, 13.5683], corridor: 'Koper → Istrie', desc: 'Nejmalebnější pobřežní město Slovinska.' },
+    { id: 'poi_rastoke', name: 'Rastoke – vodní mlýny a vodopády', country: 'HR', category: 'priroda', detourKm: 6, coords: [45.1204, 15.5880], corridor: 'Stará silnice D1 Karlovac → Plitvice', desc: '„Malé Plitvice“ – dřevěné mlýnice nad tyrkysovými kaskádami.' },
+    { id: 'poi_plitvice', name: 'Národní park Plitvická jezera', country: 'HR', category: 'priroda', detourKm: 14, coords: [44.8654, 15.5820], corridor: 'Tah D1 / A1 Otočac', desc: '16 propojených jezer UNESCO. Rezervujte vstupenky online předem!' },
+    { id: 'poi_paklenica', name: 'Kaňon Velika Paklenica (Velebit)', country: 'HR', category: 'priroda', detourKm: 10, coords: [44.3168, 15.4628], corridor: 'Tah A1 Maslenica → Starigrad', desc: 'Monumentální kaňon jen 10 min od dálnice a 5 min od moře.' },
+    { id: 'poi_tulove', name: 'Vyhlídka Tulove Grede (Majstorska cesta)', country: 'HR', category: 'vyhlidky', detourKm: 22, coords: [44.2625, 15.6587], corridor: 'Velebit nad tunelem Sveti Rok', desc: 'Šotolinová horská silnice z filmů o Vinnetouovi s výhledem na Jadran.' },
+    { id: 'poi_krka', name: 'Národní park Krka – Skradinski buk', country: 'HR', category: 'priroda', detourKm: 12, coords: [43.8058, 15.9647], corridor: 'Tah A1 sjezd Skradin', desc: 'Travertinové vodopády a plavba lodí ze Skradinu.' },
+    { id: 'poi_zadar', name: 'Zadar – Mořské varhany & Pozdrav slunci', country: 'HR', category: 'vyhlidky', detourKm: 8, coords: [44.1173, 15.2200], corridor: 'Tah A1 sjezd Zadar', desc: 'Nejkrásnější západ slunce na Jadranu za zvuku mořských vln.' },
+    { id: 'poi_rovinj', name: 'Rovinj – staré město', country: 'HR', category: 'mesta', detourKm: 24, coords: [45.0812, 13.6387], corridor: 'Istrijský Ypsilon A9', desc: 'Barevné domy těsně nad mořem a benátská zvonice.' },
+    { id: 'poi_trogir', name: 'Trogir – ostrovní město UNESCO', country: 'HR', category: 'mesta', detourKm: 15, coords: [43.5164, 16.2502], corridor: 'Tah A1 u Splitu', desc: 'Kamenné uličky, pevnost Kamerlengo a promenáda s palmami.' },
+    { id: 'poi_cicmany', name: 'Čičmany – malovaná vesnice', country: 'SK', category: 'mesta', detourKm: 24, coords: [48.9565, 18.5168], corridor: 'Tah D1 Trenčín → Žilina', desc: 'Unikátní roubenky s bílými geometrickými vzory.' },
+    { id: 'poi_diery', name: 'Jánošíkovy diery (Malá Fatra)', country: 'SK', category: 'priroda', detourKm: 18, coords: [49.2608, 19.0764], corridor: 'Tah D1 Žilina → Martin', desc: 'Okružní trasa přes soutěsky, žebříky a horské potoky.' },
+    { id: 'poi_strbske', name: 'Štrbské pleso (Vysoké Tatry)', country: 'SK', category: 'vyhlidky', detourKm: 12, coords: [49.1225, 20.0586], corridor: 'Tah D1 sjezd Štrba', desc: 'Nenáročná procházka kolem tatranského ledovcového plesa.' },
+    { id: 'poi_spis', name: 'Spišský hrad', country: 'SK', category: 'mesta', detourKm: 6, coords: [48.9995, 20.7681], corridor: 'Tah D1 Poprad → Prešov', desc: 'Jeden z největších hradních komplexů střední Evropy u D1.' },
+    { id: 'poi_wieliczka', name: 'Solný důl Wieliczka', country: 'PL', category: 'mesta', detourKm: 8, coords: [49.9836, 20.0558], corridor: 'Tah A4 u Krakova', desc: 'Podzemní solná katedrála UNESCO, hned u obchvatu A4.' },
+    { id: 'poi_krakov', name: 'Krakov – Wawel a Kazimierz', country: 'PL', category: 'mesta', detourKm: 10, coords: [50.0540, 19.9354], corridor: 'Tah A4 / S7', desc: 'Královské město s vyhlášenou gastronomií.' },
+    { id: 'poi_bledne', name: 'Stolové hory – Błędne Skały', country: 'PL', category: 'priroda', detourKm: 15, coords: [50.4784, 16.2889], corridor: 'Náchod → Kladsko', desc: 'Labyrint pískovcových skal kousek za českými hranicemi.' },
+    { id: 'poi_dunajec', name: 'Průlom Dunajce (Pieniny)', country: 'PL', category: 'priroda', detourKm: 32, coords: [49.4139, 20.4150], corridor: 'Zakopane → Nowy Targ', desc: 'Vápencový kaňon s plavbou na vorech i cyklostezkou.' },
+    { id: 'poi_fusine', name: 'Lago di Fusine (Julské Alpy)', country: 'IT', category: 'priroda', detourKm: 12, coords: [46.4796, 13.6716], corridor: 'Tah A23 u Tarvisia', desc: 'Dvě tyrkysová ledovcová jezera pod stěnou Mangartu.' },
+    { id: 'poi_miramare', name: 'Terst – zámek Miramare', country: 'IT', category: 'mesta', detourKm: 10, coords: [45.7026, 13.7124], corridor: 'Tah A4 Terst → SI', desc: 'Bílý habsburský zámek na skalním útesu nad mořem.' },
+    { id: 'poi_sirmione', name: 'Sirmione na Lago di Garda', country: 'IT', category: 'vyhlidky', detourKm: 14, coords: [45.4922, 10.6085], corridor: 'Tah A4 / A22', desc: 'Poloostrov s vodním hradem a výbornou zmrzlinou.' },
+    { id: 'poi_braies', name: 'Lago di Braies (Dolomity)', country: 'IT', category: 'priroda', detourKm: 35, coords: [46.6943, 12.0854], corridor: 'Brenner → údolí Pusteria', desc: 'Nejfotogeničtější jezero Dolomit.' },
+    { id: 'poi_giau', name: 'Passo Giau (2 236 m n. m.)', country: 'IT', category: 'vyhlidky', detourKm: 45, coords: [46.4828, 12.0544], corridor: 'Okruh Cortina d’Ampezzo', desc: 'Velkolepá alpská vyhlídka na dolomitské štíty.' },
+    { id: 'poi_gyor', name: 'Győr – barokní centrum', country: 'HU', category: 'mesta', detourKm: 8, coords: [47.6875, 17.6504], corridor: 'Tah M1', desc: 'Příjemná zastávka u dálnice s kavárnami a lázněmi.' },
+    { id: 'poi_tihany', name: 'Poloostrov Tihany (Balaton)', country: 'HU', category: 'vyhlidky', detourKm: 15, coords: [46.9143, 17.8891], corridor: 'Tah M7 směr HR', desc: 'Levandulová pole, opatství a panoramatický výhled na Balaton.' },
+    { id: 'poi_regensburg', name: 'Řezno – Kamenný most', country: 'DE', category: 'mesta', detourKm: 6, coords: [49.0223, 12.0972], corridor: 'Tah A93 / A3', desc: 'Centrum UNESCO a historická klobásárna u Dunaje.' },
+    { id: 'poi_konigssee', name: 'Königssee & Berchtesgaden', country: 'DE', category: 'priroda', detourKm: 22, coords: [47.5895, 12.9882], corridor: 'Tah A8', desc: 'Fjordovité alpské jezero pod Watzmannem.' },
+    { id: 'poi_mostar', name: 'Mostar – Starý most', country: 'BA', category: 'mesta', detourKm: 12, coords: [43.3373, 17.8150], corridor: 'Tah M17 údolí Neretvy', desc: 'Kamenný oblouk UNESCO a káva z džezvy nad Neretvou.' },
+    { id: 'poi_kravica', name: 'Vodopády Kravica', country: 'BA', category: 'priroda', detourKm: 18, coords: [43.1561, 17.6080], corridor: 'U hranice HR (Metković)', desc: '120 m široký amfiteátr vodopádů s koupáním.' },
+    { id: 'poi_kotor', name: 'Kotor & vyhlídka Serpentine', country: 'ME', category: 'vyhlidky', detourKm: 10, coords: [42.4247, 18.7712], corridor: 'Boka Kotorská', desc: 'Dramatický záliv připomínající fjordy a starobylé hradby.' },
+    { id: 'poi_durmitor', name: 'NP Durmitor – Černé jezero', country: 'ME', category: 'priroda', detourKm: 38, coords: [43.1449, 19.0897], corridor: 'Žabljak', desc: 'Ledovcové jezero pod vrcholem Medjed.' }
+  ];
+
+  const CAMPS = [
+    { id: 'camp_dole', name: 'Camp Dole – Živogošće (Živogoště)', country: 'HR', region: 'Makarská riviéra (Blato)', coords: [43.1731, 17.1856], rating: 4.6, priceEur: 39, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Oblíbený kemp pod pohořím Biokovo přímo u 700 m dlouhé oblázkové pláže v borovém stínu.' },
+    { id: 'camp_paklenica', name: 'Bluesun Camp Paklenica', country: 'HR', region: 'Starigrad-Paklenica', coords: [44.2943, 15.4397], rating: 4.7, priceEur: 42, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Borovicový les přímo u oblázkové pláže a 2 km od kaňonu Paklenica.' },
+    { id: 'camp_strasko', name: 'Camping Straško', country: 'HR', region: 'Ostrov Pag (Novalja)', coords: [44.5446, 14.8837], rating: 4.8, priceEur: 54, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Stinný kemp v dubovém háji, 2 km pláže, 16A přípojky i psí pláž.' },
+    { id: 'camp_cikat', name: 'Camping Čikat', country: 'HR', region: 'Ostrov Lošinj', coords: [44.5349, 14.4472], rating: 4.9, priceEur: 58, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Jeden z nejlépe hodnocených kempů na Jadranu v borovém lese u tyrkysové zátoky.' },
+    { id: 'camp_bor', name: 'Camp Bor (Krk)', country: 'HR', region: 'Ostrov Krk', coords: [45.0285, 14.5658], rating: 4.6, priceEur: 38, rooftopTent: true, largePlots: false, dogFriendly: true, desc: 'Klidnější rodinný kemp v olivovém háji, skvělý pro střešní stany.' },
+    { id: 'camp_sirena', name: 'Aminess Sirena Campsite', country: 'HR', region: 'Novigrad (Istrie)', coords: [45.3114, 13.5701], rating: 4.7, priceEur: 46, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Terasovité parcely s vodou a elektřinou v borovém háji.' },
+    { id: 'camp_korana', name: 'Camp Korana (Plitvice)', country: 'HR', region: 'Plitvická jezera', coords: [44.9378, 15.6327], rating: 4.5, priceEur: 32, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Travnatá louka jen 8 km od vstupu č. 1 do Plitvic. Ideální tranzitní nocleh.' },
+    { id: 'camp_zaton', name: 'Zaton Holiday Resort', country: 'HR', region: 'Zadar / Nin', coords: [44.2286, 15.1670], rating: 4.6, priceEur: 62, rooftopTent: false, largePlots: true, dogFriendly: false, desc: 'Písečná pláž a obří parcely (100+ m²) pro velké karavany.' },
+    { id: 'camp_sobec', name: 'Camping Šobec', country: 'SI', region: 'Lesce / Bled', coords: [46.3563, 14.1518], rating: 4.8, priceEur: 44, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Legendární kemp mezi Sávou a borovým lesem, 2 km od Bledu.' },
+    { id: 'camp_koren', name: 'Kamp Koren Kobarid', country: 'SI', region: 'Údolí řeky Soči', coords: [46.2484, 13.5886], rating: 4.8, priceEur: 39, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Ekokemp přímo u smaragdové Soči, parádní pro overlanding a střešní stany.' },
+    { id: 'camp_menina', name: 'Camping Menina', country: 'SI', region: 'Údolí Savinje', coords: [46.3228, 14.9182], rating: 4.6, priceEur: 36, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Přírodní kemp u horské řeky s vlastním jezírkem.' },
+    { id: 'camp_grubhof', name: 'Camping Park Grubhof', country: 'AT', region: 'St. Martin bei Lofer', coords: [47.5675, 12.6975], rating: 4.9, priceEur: 49, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Špičkový alpský kemp u řeky Saalach, XXL parcely s 16A elektřinou.' },
+    { id: 'camp_brunner', name: 'Camping Brunner am See', country: 'AT', region: 'Millstätter See', coords: [46.7745, 13.6552], rating: 4.7, priceEur: 45, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Kemp na břehu teplého korutanského jezera u A10.' },
+    { id: 'camp_seecamp', name: 'Seecamp Zell am See', country: 'AT', region: 'Zell am See', coords: [47.3422, 12.8095], rating: 4.5, priceEur: 48, rooftopTent: true, largePlots: false, dogFriendly: true, desc: 'Výhled na ledovec Kitzsteinhorn a přímý vstup do jezera.' },
+    { id: 'camp_bellaitalia', name: 'Camping Bella Italia', country: 'IT', region: 'Peschiera del Garda', coords: [45.4426, 10.6815], rating: 4.6, priceEur: 56, rooftopTent: true, largePlots: true, dogFriendly: false, desc: 'Skvěle vybavený kemp na jižním břehu Gardy.' },
+    { id: 'camp_seiser', name: 'Camping Seiser Alm', country: 'IT', region: 'Jižní Tyrolsko', coords: [46.5263, 11.5393], rating: 4.9, priceEur: 55, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Prémiový horský kemp v Dolomitech.' },
+    { id: 'camp_marina', name: 'Camping Marina di Venezia', country: 'IT', region: 'Cavallino-Treporti', coords: [45.4461, 12.4443], rating: 4.8, priceEur: 60, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Obrovská písečná pláž a samostatná psí pláž.' },
+    { id: 'camp_mara', name: 'Mara Camping (Liptovský Trnovec)', country: 'SK', region: 'Liptovská Mara', coords: [49.1157, 19.5469], rating: 4.5, priceEur: 28, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Přímo na břehu Liptovské Mary s výhledem na Tatry.' },
+    { id: 'camp_betula', name: 'Camping Villa Betula', country: 'SK', region: 'Liptovská Sielnica', coords: [49.1319, 19.5143], rating: 4.7, priceEur: 32, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Čistý rodinný kemp se skvělým zázemím pod Tatrami.' },
+    { id: 'camp_66', name: 'Camp66 (Ściegny u Karpacze)', country: 'PL', region: 'Krkonoše', coords: [50.7932, 15.7745], rating: 4.8, priceEur: 29, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Výhledový kemp na polské straně Sněžky, ohniště a bistro.' },
+    { id: 'camp_krokiew', name: 'Camping Pod Krokwią', country: 'PL', region: 'Zakopane (Tatry)', coords: [49.2827, 19.9647], rating: 4.4, priceEur: 26, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Strategická poloha pod můstky kousek od tatranských dolin.' },
+    { id: 'camp_fured', name: 'Balatontourist Füred Camping', country: 'HU', region: 'Balatonfüred', coords: [46.9498, 17.8820], rating: 4.5, priceEur: 38, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Velký kemp na severním břehu Balatonu s vlastní pláží.' },
+    { id: 'camp_hopfensee', name: 'Camping Hopfensee', country: 'DE', region: 'Füssen (Allgäu)', coords: [47.6033, 10.6746], rating: 4.8, priceEur: 50, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Pětihvězdičkový celoroční kemp u jezera pod Alpami.' },
+    { id: 'camp_blagaj', name: 'Auto Camp Blagaj (Aganluk)', country: 'BA', region: 'Blagaj u Mostaru', coords: [43.2577, 17.8980], rating: 4.8, priceEur: 20, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Klidný kemp na břehu čisté řeky Buny, 15 min od Mostaru.' },
+    { id: 'camp_razvrsje', name: 'Auto Camp Razvršje', country: 'ME', region: 'Žabljak (Durmitor)', coords: [43.1497, 19.1066], rating: 4.7, priceEur: 18, rooftopTent: true, largePlots: false, dogFriendly: true, desc: 'Horský kemp v borovém lese kousek od Černého jezera.' },
+    { id: 'camp_merkur', name: 'Autokemp Merkur Pasohlávky', country: 'CZ', region: 'Nové Mlýny', coords: [48.8983, 16.5675], rating: 4.4, priceEur: 27, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Klasika pod Pálavou přímo na trase směr Rakousko.' }
+  ];
+
+  const RESTAURANTS = [
+    { id: 'rest_u_tety_mikulov', type: 'on_way', name: 'Motorest Stará Pošta (Pohořelice / Mikulov)', country: 'CZ', detourKm: 5, coords: [48.9472, 16.5335], priceTier: '€', parking: 'Velké parkoviště i pro soupravu', dish: 'Svíčková na smetaně, poctivý vývar a koláč', desc: 'Rychlá zastávka před rakouskou hranicí na tahu D52.' },
+    { id: 'rest_oldtimer_zobern', type: 'on_way', name: 'Oldtimer Raststation Zöbern (A2 směr Graz)', country: 'AT', detourKm: 5, coords: [47.5150, 16.1252], priceTier: '€€', parking: 'Obří dálniční parkoviště pro karavany', dish: 'Wiener Schnitzel s bramborovým salátem & štrúdl', desc: 'Čerstvě připravovaná rakouská klasika přímo na A2.' },
+    { id: 'rest_steirereck_pogusch', type: 'on_way', name: 'Gasthof Zum Forsthaus (u A9 / Mixnitz)', country: 'AT', detourKm: 11, coords: [47.3304, 15.3672], priceTier: '€€', parking: 'Prostorné parkoviště za hostincem', dish: 'Štýrské smažené kuře (Backhendl) s dýňovým olejem', desc: 'Poctivý štýrský zájezdní hostinec mimo dálniční shon.' },
+    { id: 'rest_trojane', type: 'on_way', name: 'Gostišče Trojane (legendární koblihy)', country: 'SI', detourKm: 6, coords: [46.1885, 14.8832], priceTier: '€', parking: 'Velké parkoviště s místy pro karavany', dish: 'Obří trojanské koblihy (krofi) + jota polévka', desc: 'Povinná slovinská roadtrip zastávka na sjezdu z A1.' },
+    { id: 'rest_ribic_ptuj', type: 'on_way', name: 'Gostilna Ribič (u Ptuje)', country: 'SI', detourKm: 9, coords: [46.4184, 15.8686], priceTier: '€€', parking: 'Pohodlné parkování u Drávy', dish: 'Grilovaný pstruh nebo slovinské žlikrofi', desc: 'Klidná terasa nad řekou pár minut z tahu Maribor → Záhřeb.' },
+    { id: 'rest_macola', type: 'on_way', name: 'Restoran Macola (Korenica, D1 u Plitvic)', country: 'HR', detourKm: 6, coords: [44.7453, 15.7069], priceTier: '€€', parking: 'Obrovské parkoviště i pro dlouhé soupravy', dish: 'Jehněčí na rožni nebo čevapi v lepinji', desc: 'Ikonický chorvatský motorest na staré silnici D1.' },
+    { id: 'rest_degenija', type: 'on_way', name: 'Restoran Degenija (Rakovica u Plitvic)', country: 'HR', detourKm: 10, coords: [44.9718, 15.6500], priceTier: '€€', parking: 'Prostorné parkoviště u D1', dish: 'Domácí peka, grilovaný pstruh z řeky Gacka', desc: 'Moderní, skvěle hodnocená kuchyně kousek před Plitvicemi.' },
+    { id: 'rest_salas_krajinka', type: 'on_way', name: 'Salaš Krajinka (u Ružomberku)', country: 'SK', detourKm: 5, coords: [49.1069, 19.2485], priceTier: '€', parking: 'Velké parkoviště u hlavního tahu', dish: 'Brynzové halušky se slaninou a čerstvá žinčica', desc: 'Nejznámější slovenský salaš s vlastní pekárnou.' },
+    { id: 'rest_karczma_bida', type: 'on_way', name: 'Karczma Bida (u Bolesławce / A4)', country: 'PL', detourKm: 8, coords: [51.2465, 15.6231], priceTier: '€', parking: 'Velké parkoviště i pro obytňáky', dish: 'Žurek v chlebu a obří řízek „Schabowy“', desc: 'Stylová polská hospoda s obřími porcemi.' },
+    { id: 'rest_csarda_gellert', type: 'on_way', name: 'Paprika Csárda (Hegyeshalom u M1)', country: 'HU', detourKm: 7, coords: [47.9125, 17.1520], priceTier: '€€', parking: 'Velké parkoviště pro auta i přívěsy', dish: 'Kotlíkový guláš a rybí polévka Halászlé', desc: 'Tradiční maďarská čárda kousek od hranic.' },
+    { id: 'rest_trattoria_tarvisio', type: 'on_way', name: 'Osteria Al Vecchio Skilift (Tarvisio)', country: 'IT', detourKm: 6, coords: [46.5067, 13.5414], priceTier: '€€', parking: 'Parkování u lanovky Monte Lussari', dish: 'Domácí Frico a těstoviny s hříbky', desc: 'První poctivé italské espresso hned po přejezdu z AT.' },
+    { id: 'rest_autohof_de', type: 'on_way', name: 'Bavorský Gasthof Alter Wirt (u A8/A9)', country: 'DE', detourKm: 9, coords: [47.8295, 12.1558], priceTier: '€€', parking: 'Klidné parkoviště pro větší vůz', dish: 'Bavorská pečeně s knedlíkem', desc: 'Poctivý bavorský hostinec místo drahých dálničních bufetů.' },
+    { id: 'rest_zdrava_voda', type: 'on_way', name: 'Restoran Zdrava Voda (Jablanica, M17)', country: 'BA', detourKm: 5, coords: [43.6552, 17.7647], priceTier: '€', parking: 'Velké parkoviště u silnice', dish: 'Proslulé jehněčí na rožni z Jablanice', desc: 'Gastronomická legenda Bosny na trase Sarajevo → Mostar.' },
+    { id: 'rest_pod_volat', type: 'on_way', name: 'Konoba Ćatovića Mlini (Morinj, Boka)', country: 'ME', detourKm: 6, coords: [42.4879, 18.6502], priceTier: '€€', parking: 'Soukromé parkoviště u vjezdu', dish: 'Čerstvé ryby na grilu, černé rizoto ze sépie', desc: 'Zahrada u starého vodního mlýna u Boky Kotorské.' },
+
+    { id: 'rest_konoba_marinko', type: 'at_dest', name: 'Konoba Marinko (Starigrad-Paklenica)', country: 'HR', location: 'Starigrad / Zadar', coords: [44.2981, 15.4373], priceTier: '€€', dish: 'Chobotnice pod pekou & grilované kalamáry', desc: 'Rodinná dalmatská konoba mimo turistické pasti.' },
+    { id: 'rest_konoba_malo_misto', type: 'at_dest', name: 'Konoba Malo Misto (Zadar)', country: 'HR', location: 'Zadar – staré město', coords: [44.1135, 15.2286], priceTier: '€€', dish: 'Pašticada s domácími noky a pražma', desc: 'Oblíbený zadarský podnik v boční uličce s férovými cenami.' },
+    { id: 'rest_konoba_didova_kuca', type: 'at_dest', name: 'Konoba Didova Kuća (Pag – Šimuni)', country: 'HR', location: 'Ostrov Pag', coords: [44.4694, 14.9613], priceTier: '€€', dish: 'Pažský ovčí sýr, pršut a buzara ze slávek', desc: 'Autentická kamenná konoba kousek od kempu Straško.' },
+    { id: 'rest_bistro_la_puntulina', type: 'at_dest', name: 'Konoba Kantinon (Rovinj)', country: 'HR', location: 'Istrie – Rovinj', coords: [45.0806, 13.6352], priceTier: '€€€', dish: 'Istrijské fuži s černými lanýži', desc: 'Špičková istrijská gastronomie u přístavu.' },
+    { id: 'rest_hisa_polonka', type: 'at_dest', name: 'Hiša Polonka (Kobarid)', country: 'SI', location: 'Údolí Soči', coords: [46.2476, 13.5794], priceTier: '€€', dish: 'Frika (bramborovo-sýrová specialita) a pivo Feo', desc: 'Fantastická lokální kuchyně za rozumné ceny.' },
+    { id: 'rest_ostarija_peglez', type: 'at_dest', name: 'Oštarija Peglez’n (Bled)', country: 'SI', location: 'Jezero Bled', coords: [46.3676, 14.1095], priceTier: '€€', dish: 'Pstruh z Radovny a blejská kremšnita', desc: 'Oblíbený lokální podnik kousek od promenády.' },
+    { id: 'rest_buschenschank_at', type: 'at_dest', name: 'Buschenschank Tement / Sattlerhof', country: 'AT', location: 'Jižní Štýrsko', coords: [46.6789, 15.5880], priceTier: '€€', dish: 'Brettljause (prkénko domácích uzenin a sýrů)', desc: 'Večeře s výhledem na štýrské vinice.' },
+    { id: 'rest_alm_zell', type: 'at_dest', name: 'Kupferkessel (Zell am See)', country: 'AT', location: 'Salcbursko', coords: [47.3248, 12.7972], priceTier: '€€', dish: 'Kasnocken na pánvi a Kaiserschmarrn', desc: 'Poctivá horská kuchyně po alpských túrách.' },
+    { id: 'rest_trattoria_garda', type: 'at_dest', name: 'Osteria al Braciere (Peschiera)', country: 'IT', location: 'Lago di Garda', coords: [45.4393, 10.6952], priceTier: '€€', dish: 'Bigoli s ragú a pizza z pece na dřevo', desc: 'Živá italská osterie s férovými cenami.' },
+    { id: 'rest_baita_dolomity', type: 'at_dest', name: 'Rifugio Fuciade (Dolomity)', country: 'IT', location: 'Dolomity', coords: [46.4024, 11.8322], priceTier: '€€€', dish: 'Canederli a polenta s jelením ragú', desc: 'Horská chata spojující italskou a tyrolskou kuchyni.' },
+    { id: 'rest_koliba_liptov', type: 'at_dest', name: 'Koliba Gréta (Liptovská Sielnica)', country: 'SK', location: 'Liptov', coords: [49.1269, 19.5126], priceTier: '€', dish: 'Strapačky, pečené koleno a pirohy', desc: 'Tradiční liptovská koliba u Liptovské Mary.' },
+    { id: 'rest_pierogarnia_pl', type: 'at_dest', name: 'Karczma Po Zbóju (Zakopane)', country: 'PL', location: 'Polské Tatry', coords: [49.2953, 19.9519], priceTier: '€', dish: 'Grilovaný oscypek s brusinkami a pierogi', desc: 'Góralská atmosféra a skvělé polské speciality.' },
+    { id: 'rest_halaszcsarda_hu', type: 'at_dest', name: 'Kistücsök Étterem (Balatonszemes)', country: 'HU', location: 'Balaton', coords: [46.8087, 17.7755], priceTier: '€€€', dish: 'Candát z Balatonu (Fogas)', desc: 'Jedna z nejlepších restaurací u Balatonu.' },
+    { id: 'rest_sadrvan_mostar', type: 'at_dest', name: 'Restoran Šadrvan (Mostar)', country: 'BA', location: 'Mostar', coords: [43.3379, 17.8141], priceTier: '€', dish: 'Bosenský talíř (čevapi, pljeskavica) + baklava', desc: 'Klasika v srdci starého Mostaru.' },
+    { id: 'rest_konoba_scala', type: 'at_dest', name: 'Konoba Scala Santa (Kotor)', country: 'ME', location: 'Boka Kotorská', coords: [42.4239, 18.7704], priceTier: '€€', dish: 'Njegušský pršut a grilované kalamáry', desc: 'Kouzelná zahrádka ve starém městě Kotoru.' }
+  ];
+
+  return {
+    VEHICLE_PROFILES,
+    ALL_COUNTRIES,
+    FUEL_PRICES,
+    CORRIDOR_TRANSIT,
+    PLACES_DB,
+    COUNTRIES,
+    ALPINE_TUNNELS,
+    POIS,
+    CAMPS,
+    RESTAURANTS
+  };
+})();
