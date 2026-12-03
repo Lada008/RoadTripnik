@@ -74,6 +74,7 @@
   };
 
   let osmCamps = []; // Dynamically fetched real campsites near destination & along route via OSM Overpass
+  let liveRoutePolyline = { key: '', points: [] }; // Real OSRM driving polyline [lat, lon] for strict on-route filtering
 
   function createDefaultState() {
     const prefs = loadUserPrefs();
@@ -466,7 +467,13 @@
       .catch(() => {});
   }
 
-  // Optional live OSRM road distance upgrade (fails silently if offline or CSP-restricted)
+  function getRouteGeometryKey() {
+    const viaPts = (state.viaPoints || []).map(v => getEffectiveViaCoords(v).coords).filter(Boolean);
+    const pts = [state.origin?.coords, ...viaPts, state.destination?.coords].filter(Boolean);
+    return pts.map(p => `${p[0].toFixed(3)},${p[1].toFixed(3)}`).join('|');
+  }
+
+  // Optional live OSRM road distance + exact motorway polyline upgrade (fails silently if offline)
   function tryRefineRoadDistancesOnline() {
     const viaPts = state.viaPoints.map(v => ({ ...v, eff: getEffectiveViaCoords(v).coords })).filter(v => v.eff);
     const pts = [
@@ -475,12 +482,14 @@
       state.destination?.coords ? { coords: state.destination.coords } : null
     ].filter(Boolean);
     if (pts.length < 2 || typeof fetch !== 'function') return;
+    const reqKey = getRouteGeometryKey();
     const coordStr = pts.map(p => `${p.coords[1].toFixed(5)},${p.coords[0].toFixed(5)}`).join(';');
-    fetch(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=false`)
+    fetch(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=simplified&geometries=geojson`)
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
         if (!data || !data.routes || !data.routes[0] || !data.routes[0].legs) return;
-        const legs = data.routes[0].legs;
+        const route = data.routes[0];
+        const legs = route.legs;
         legs.forEach((leg, i) => {
           if (state.stages[i] && !state.stages[i].isReturn && leg.distance > 0) {
             state.stages[i].km = Math.max(1, Math.round(leg.distance / 1000));
@@ -490,8 +499,19 @@
           const retStage = state.stages.find(s => s.isReturn);
           const totalOut = legs.reduce((s, l) => s + l.distance, 0) / 1000;
           if (retStage && totalOut > 0) {
-            retStage.km = Math.max(10, Math.round(estimateRoadKm(state.destination.coords, state.origin.coords)));
+            retStage.km = Math.max(10, Math.round(totalOut));
           }
+        }
+        const geom = route.geometry?.coordinates;
+        if (Array.isArray(geom) && geom.length >= 2 && reqKey === getRouteGeometryKey()) {
+          const step = Math.max(1, Math.floor(geom.length / 120));
+          const sampled = [];
+          for (let i = 0; i < geom.length; i += step) sampled.push([geom[i][1], geom[i][0]]);
+          const last = geom[geom.length - 1];
+          if (sampled[sampled.length - 1][0] !== last[1] || sampled[sampled.length - 1][1] !== last[0]) {
+            sampled.push([last[1], last[0]]);
+          }
+          liveRoutePolyline = { key: reqKey, points: sampled };
         }
         updateAll({ skipStagesRebuild: false });
       })
@@ -1492,19 +1512,31 @@
       });
     } else restBanner.style.display = 'none';
 
-    const routeSet = new Set(state.countries), destCode = state.countries[state.countries.length - 1];
+    const routeSet = new Set(state.countries);
+    const destCode = state.destination?.country || state.countries[state.countries.length - 1];
     const grid = document.getElementById('tips-cards-grid'), hintEl = document.getElementById('tips-context-hint');
+    const routeLabel = `${state.origin?.name || 'Start'} → ${state.destination?.name || 'Cíl'}`;
 
     if (state.tipMode === 'pois') {
       const catLabels = { priroda: 'Příroda a soutěsky', mesta: 'Města a památky', vyhlidky: 'Vyhlídky a pauzy' };
-      const list = DATA.POIS.filter(p => routeSet.has(p.country) && p.detourKm <= state.perimeterKm && (state.poiCategory === 'all' || p.category === state.poiCategory))
-        .sort((a, b) => (state.countries.indexOf(a.country) - state.countries.indexOf(b.country)) || (a.detourKm - b.detourKm));
-      hintEl.textContent = `Zobrazeno ${list.length} ověřených míst v perimetru do ${state.perimeterKm} km od zemí ${state.countries.join(' → ')}.`;
-      if (!list.length) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">V perimetru do ${state.perimeterKm} km nebyla nalezena žádná zastávka.</div>`; return; }
+      const list = DATA.POIS
+        .filter(p => p.coords && routeSet.has(p.country) && (state.poiCategory === 'all' || p.category === state.poiCategory))
+        .map(p => ({ ...p, geo: getPointRouteMetrics(p.coords) }))
+        .filter(p => !p.geo.isBehindOrigin && !p.geo.isBeyondDest && p.geo.estDetourKm <= state.perimeterKm)
+        .sort((a, b) => (a.geo.progress - b.geo.progress) || (a.geo.estDetourKm - b.geo.estDetourKm));
+
+      hintEl.textContent = `Zobrazeno ${list.length} ověřených míst přímo po trase ${routeLabel} (v perimetru do ${state.perimeterKm} km od trasy, řazeno ve směru jízdy).`;
+      if (!list.length) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">V perimetru do ${state.perimeterKm} km přímo od vaší trasy nebyla nalezena žádná zastávka. Zkuste posuvníkem výše mírně zvětšit perimetr zajížďky.</div>`;
+        return;
+      }
 
       const inserted = new Set([...state.viaPoints.map(v => v.poiId), ...state.stages.map(s => s.poiId)].filter(Boolean));
       grid.innerHTML = list.map(p => {
         const added = inserted.has(p.id);
+        const distBadge = p.geo.destKm <= 18
+          ? `V cíli · ${Math.max(1, Math.round(p.geo.destKm))} km`
+          : `~${p.geo.estDetourKm} km od trasy`;
         return `
           <article class="item-card ${added ? 'selected-card' : ''}">
             <div>
@@ -1514,7 +1546,7 @@
               </div>
               <div class="filter-strip" style="margin:8px 0;">
                 <span class="tag tag-forest">${catLabels[p.category]}</span>
-                <span class="tag tag-terra mono">Zajížďka ${p.detourKm} km</span>
+                <span class="tag tag-terra mono">${distBadge}</span>
               </div>
               <p style="margin:0;font-size:0.84rem;color:var(--text-secondary);">${escapeHtml(p.desc)}</p>
             </div>
@@ -1533,23 +1565,37 @@
       return;
     }
 
-    const rList = DATA.RESTAURANTS.filter(r => r.type === state.tipMode && routeSet.has(r.country) && (r.type !== 'on_way' || r.detourKm <= state.perimeterKm))
-      .sort((a, b) => state.tipMode === 'at_dest' ? ((b.country === destCode ? 1 : 0) - (a.country === destCode ? 1 : 0)) : ((state.countries.indexOf(a.country) - state.countries.indexOf(b.country)) || ((a.detourKm || 0) - (b.detourKm || 0))));
+    const rList = DATA.RESTAURANTS
+      .filter(r => r.type === state.tipMode && r.coords && routeSet.has(r.country))
+      .map(r => ({ ...r, geo: getPointRouteMetrics(r.coords) }))
+      .filter(r => {
+        if (state.tipMode === 'on_way') {
+          return !r.geo.isBehindOrigin && !r.geo.isBeyondDest && r.geo.estDetourKm <= state.perimeterKm;
+        }
+        return r.geo.destKm <= 75;
+      })
+      .sort((a, b) => state.tipMode === 'at_dest'
+        ? (a.geo.destKm - b.geo.destKm)
+        : ((a.geo.progress - b.geo.progress) || (a.geo.estDetourKm - b.geo.estDetourKm)));
+
     hintEl.textContent = state.tipMode === 'on_way'
-      ? `Poctivé motoresty a salaše s dobrým parkováním v perimetru do ${state.perimeterKm} km.`
-      : `Ověřené lokální podniky ve zvolených zemích (prioritně ${DATA.COUNTRIES[destCode].name}).`;
+      ? `Poctivé motoresty a hospody přímo po trase ${routeLabel} (do ${state.perimeterKm} km od trasy, řazeno ve směru jízdy).`
+      : `Ověřené lokální podniky přímo u vašeho cíle ${state.destination?.name || DATA.COUNTRIES[destCode]?.name || ''} (do 75 km od cíle).`;
 
     grid.innerHTML = !rList.length
-      ? '<div class="empty-state" style="grid-column:1/-1;">Žádné podniky neodpovídají zvoleným zemím a perimetru.</div>'
+      ? `<div class="empty-state" style="grid-column:1/-1;">${state.tipMode === 'on_way' ? `V perimetru do ${state.perimeterKm} km přímo po této trase zatím nemáme ověřený motorest – zkuste posuvníkem mírně zvětšit perimetr.` : `V bezprostředním okolí cíle (${escapeHtml(state.destination?.name || '')}) zatím nemáme uložený podnik v databázi.`}</div>`
       : rList.map(r => {
           const added = state.selectedRestaurants.includes(r.id);
+          const distText = state.tipMode === 'on_way'
+            ? ` · ~${r.geo.estDetourKm} km od trasy`
+            : ` · ${Math.max(1, Math.round(r.geo.destKm))} km od cíle`;
           return `
             <article class="item-card ${added ? 'selected-card' : ''}">
               <div>
                 <div class="item-card-top">
                   <div>
                     <h3>${escapeHtml(r.name)}</h3>
-                    <div class="hint" style="margin-top:2px;"><span class="mono">${r.country}</span>${r.location ? ` · ${escapeHtml(r.location)}` : ''}${r.detourKm ? ` · Zajížďka <span class="mono">${r.detourKm} km</span>` : ''}</div>
+                    <div class="hint" style="margin-top:2px;"><span class="mono">${r.country}</span>${r.location ? ` · ${escapeHtml(r.location)}` : ''}<span class="mono">${distText}</span></div>
                   </div>
                   <span class="tag tag-warn mono">${r.priceTier}</span>
                 </div>
@@ -1573,40 +1619,106 @@
         }).join('');
   }
 
-  function pointToSegmentKm(pt, a, b) {
-    if (!pt || !a || !b) return Infinity;
+  function pointToSegmentInfo(pt, a, b) {
+    if (!pt || !a || !b) return { distKm: Infinity, t: 0, rawT: 0 };
     const cosLat = Math.cos(((a[0] + b[0]) * 0.5 * Math.PI) / 180);
     const ax = a[1] * cosLat, ay = a[0];
     const bx = b[1] * cosLat, by = b[0];
     const px = pt[1] * cosLat, py = pt[0];
     const dx = bx - ax, dy = by - ay;
     const lenSq = dx * dx + dy * dy;
-    let t = lenSq > 0 ? ((px - ax) * dx + (py - ay) * dy) / lenSq : 0;
-    t = Math.max(0, Math.min(1, t));
+    const rawT = lenSq > 0 ? ((px - ax) * dx + (py - ay) * dy) / lenSq : 0;
+    const t = Math.max(0, Math.min(1, rawT));
     const proj = [ay + t * dy, (ax + t * dx) / Math.max(0.01, cosLat)];
-    return airDistanceKm(pt, proj);
+    return { distKm: airDistanceKm(pt, proj), t, rawT };
+  }
+
+  function getActiveRoutePolyline() {
+    const key = getRouteGeometryKey();
+    if (liveRoutePolyline.key === key && liveRoutePolyline.points.length >= 2) {
+      return { points: liveRoutePolyline.points, isRoad: true };
+    }
+    const orig = state.origin?.coords || null;
+    const dest = state.destination?.coords || null;
+    const via = (state.viaPoints || []).map(v => getEffectiveViaCoords(v).coords).filter(Boolean);
+    if (orig && dest && via.length === 0) {
+      const cSet = new Set(state.countries || []);
+      // Offline / pre-OSRM highway corridor approximation for major CZ transit axes
+      if (state.origin?.country === 'CZ' && state.destination?.country === 'PL' && orig[1] >= 16.0 && dest[0] >= 52.5 && dest[1] >= 17.5) {
+        return { points: [orig, [49.84, 18.21], [50.25, 19.02], [50.82, 19.05], [51.79, 19.63], [52.99, 18.70], dest], isRoad: false };
+      }
+      if (state.origin?.country === 'CZ' && state.destination?.country === 'HR' && cSet.has('AT') && cSet.has('SI')) {
+        if (dest[1] < 14.3) {
+          return { points: [orig, [48.20, 16.37], [47.03, 15.42], [46.05, 14.51], dest], isRoad: false };
+        }
+        return { points: [orig, [48.20, 16.37], [47.03, 15.42], [46.55, 15.65], [45.77, 15.98], dest], isRoad: false };
+      }
+    }
+    const pts = [orig, ...via, dest].filter(Boolean);
+    return { points: pts, isRoad: false };
+  }
+
+  function getPointRouteMetrics(coords) {
+    const origCoords = state.origin?.coords || null;
+    const destCoords = state.destination?.coords || null;
+    const originKm = (coords && origCoords) ? airDistanceKm(coords, origCoords) : Infinity;
+    const destKm = (coords && destCoords) ? airDistanceKm(coords, destCoords) : Infinity;
+    const poly = getActiveRoutePolyline();
+    const pts = poly.points;
+    if (!coords || pts.length < 2) {
+      return {
+        originKm, destKm, routeKm: destKm, estDetourKm: Math.max(1, Math.round(destKm)),
+        progress: 1, isBehindOrigin: false, isBeyondDest: false, isRoad: false
+      };
+    }
+
+    let totalLen = 0;
+    const segLens = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const l = airDistanceKm(pts[i], pts[i + 1]);
+      segLens.push(l);
+      totalLen += l;
+    }
+
+    let bestDist = Infinity, bestSeg = 0, bestT = 0, bestRawT = 0, cumLen = 0, bestAlong = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const info = pointToSegmentInfo(coords, pts[i], pts[i + 1]);
+      if (info.distKm < bestDist) {
+        bestDist = info.distKm;
+        bestSeg = i;
+        bestT = info.t;
+        bestRawT = info.rawT;
+        bestAlong = cumLen + info.t * segLens[i];
+      }
+      cumLen += segLens[i];
+    }
+
+    // Reject places located in the opposite direction behind Start (e.g. south Moravia when driving north to Poland)
+    const isBehindOrigin = bestSeg === 0 && bestRawT < -0.001 && originKm > 10;
+    const isBeyondDest = bestSeg === pts.length - 2 && bestRawT > 1.001 && destKm > 35;
+    const estDetourKm = Math.max(1, Math.round(poly.isRoad ? bestDist * 1.12 : bestDist));
+    const progress = totalLen > 0 ? Math.max(0, Math.min(1, bestAlong / totalLen)) : 0;
+
+    return {
+      originKm,
+      destKm,
+      routeKm: bestDist,
+      estDetourKm,
+      progress,
+      isBehindOrigin,
+      isBeyondDest,
+      isRoad: poly.isRoad
+    };
   }
 
   function getCampRouteMetrics(camp) {
-    const destCoords = state.destination?.coords || null;
-    const origCoords = state.origin?.coords || null;
-    const destKm = (camp.coords && destCoords) ? airDistanceKm(camp.coords, destCoords) : Infinity;
-    const routePts = [
-      origCoords,
-      ...(state.viaPoints || []).map(v => getEffectiveViaCoords(v).coords).filter(Boolean),
-      destCoords
-    ].filter(Boolean);
-    let routeKm = destKm;
-    if (camp.coords && routePts.length >= 2) {
-      routeKm = Infinity;
-      for (let i = 0; i < routePts.length - 1; i++) {
-        const d = pointToSegmentKm(camp.coords, routePts[i], routePts[i + 1]);
-        if (d < routeKm) routeKm = d;
-      }
-    }
-    const isAtDest = destKm <= 85;
-    const isOnRoute = !isAtDest && routeKm <= 75;
-    return { destKm, routeKm, isAtDest, isOnRoute };
+    const geo = getPointRouteMetrics(camp.coords);
+    const isAtDest = geo.destKm <= 65;
+    const maxRouteCorridor = geo.isRoad ? 45 : 60;
+    // Exclude camps behind Start or right next to home (<25 km from origin unless it's a short trip)
+    const minFromOrigin = (geo.destKm + geo.originKm) > 120 ? 25 : 0;
+    const isOnRoute = !isAtDest && !geo.isBehindOrigin && !geo.isBeyondDest && geo.originKm >= minFromOrigin && geo.routeKm <= maxRouteCorridor;
+    return { ...geo, isAtDest, isOnRoute };
   }
 
   function getAllCamps() {
@@ -1625,17 +1737,27 @@
     if (typeof fetch !== 'function') return;
 
     if (btn) { btn.disabled = true; btn.textContent = 'Hledám kempy (OSM)…'; }
-    if (statusEl) statusEl.textContent = 'Načítám reálné kempy z OpenStreetMap u cíle a na trase…';
+    if (statusEl) statusEl.textContent = 'Načítám reálné kempy z OpenStreetMap u cíle a podél aktuální trasy…';
 
+    const poly = getActiveRoutePolyline().points;
     const queries = [
       `nwr["tourism"~"camp_site|caravan_site"]["name"](around:25000,${dest[0].toFixed(4)},${dest[1].toFixed(4)});`
     ];
-    if (orig && airDistanceKm(orig, dest) >= 320) {
-      const midLat = (orig[0] + dest[0]) / 2;
-      const midLon = (orig[1] + dest[1]) / 2;
-      queries.push(`nwr["tourism"~"camp_site|caravan_site"]["name"](around:28000,${midLat.toFixed(4)},${midLon.toFixed(4)});`);
+    const tripAirKm = orig ? airDistanceKm(orig, dest) : 0;
+    if (poly.length >= 2 && tripAirKm >= 260) {
+      const sampleAt = frac => {
+        const idx = Math.min(poly.length - 1, Math.max(0, Math.round((poly.length - 1) * frac)));
+        return poly.length === 2
+          ? [poly[0][0] + (poly[1][0] - poly[0][0]) * frac, poly[0][1] + (poly[1][1] - poly[0][1]) * frac]
+          : poly[idx];
+      };
+      const fracs = tripAirKm >= 500 ? [0.35, 0.68] : [0.5];
+      fracs.forEach(f => {
+        const pt = sampleAt(f);
+        queries.push(`nwr["tourism"~"camp_site|caravan_site"]["name"](around:25000,${pt[0].toFixed(4)},${pt[1].toFixed(4)});`);
+      });
     }
-    const qBody = `[out:json][timeout:14];(${queries.join('')});out center 40;`;
+    const qBody = `[out:json][timeout:14];(${queries.join('')});out center 45;`;
     const endpoints = [
       'https://overpass-api.de/api/interpreter',
       'https://overpass.kumi.systems/api/interpreter'
@@ -1687,14 +1809,14 @@
               el.tags?.power_supply === 'yes' ? 'El. přípojka uvedena.' : ''
             ].filter(Boolean).join(' ')
           });
-          if (added.length >= 16) break;
+          if (added.length >= 18) break;
         }
         osmCamps = added;
         if (btn) { btn.disabled = false; btn.textContent = '🔍 Najít další kempy u cíle a po trase (OSM)'; }
         if (statusEl) {
           statusEl.textContent = added.length
-            ? `✓ Načteno ${added.length} dalších reálných kempů z OpenStreetMap u cíle a po trase.`
-            : 'V okolí cíle nebyly v OpenStreetMap nalezeny další nové kempy mimo náš výběr.';
+            ? `✓ Načteno ${added.length} dalších reálných kempů z OpenStreetMap u cíle a podél trasy.`
+            : 'V okolí cíle a trasy nebyly v OpenStreetMap nalezeny další nové kempy mimo náš výběr.';
         }
         renderTab4Kempy();
         if (added.length) showToast(`✓ Nalezeno ${added.length} kempů v okolí cíle a po trase!`);
@@ -1713,7 +1835,7 @@
     if (state.campCountryFilter !== 'all' && !state.countries.includes(state.campCountryFilter)) state.campCountryFilter = 'all';
 
     document.querySelectorAll('[data-camp-scope]').forEach(b => b.classList.toggle('active', b.dataset.campScope === (state.campScope || 'all')));
-    document.getElementById('camp-country-pills').innerHTML = `<button type="button" class="pill-btn ${state.campCountryFilter === 'all' ? 'active' : ''}" data-camp-country="all">Vše v trase</button>${state.countries.map(c => `<button type="button" class="pill-btn ${state.campCountryFilter === c ? 'active' : ''}" data-camp-country="${c}"><span class="mono">${c}</span> ${DATA.COUNTRIES[c].name}${c === destCode && state.countries.length > 1 ? ' (cíl)' : ''}</button>`).join('')}`;
+    document.getElementById('camp-country-pills').innerHTML = `<button type="button" class="pill-btn ${state.campCountryFilter === 'all' ? 'active' : ''}" data-camp-country="all">Vše po trase</button>${state.countries.map(c => `<button type="button" class="pill-btn ${state.campCountryFilter === c ? 'active' : ''}" data-camp-country="${c}"><span class="mono">${c}</span> ${DATA.COUNTRIES[c].name}${c === destCode && state.countries.length > 1 ? ' (cíl)' : ''}</button>`).join('')}`;
     document.getElementById('camp-sort-select').value = state.campSort || 'relevance';
     document.getElementById('flt-rooftop').classList.toggle('active', state.campFilters.rooftopTent);
     document.getElementById('flt-caravan').classList.toggle('active', state.campFilters.largePlots);
@@ -1747,20 +1869,22 @@
 
     const routeSet = new Set(state.countries);
     const enriched = allCamps
-      .filter(c => routeSet.has(c.country) && (state.campCountryFilter === 'all' || c.country === state.campCountryFilter) && (!state.campFilters.rooftopTent || c.rooftopTent) && (!state.campFilters.largePlots || c.largePlots) && (!dogEff || c.dogFriendly))
+      .filter(c => c.coords && routeSet.has(c.country) && (state.campCountryFilter === 'all' || c.country === state.campCountryFilter) && (!state.campFilters.rooftopTent || c.rooftopTent) && (!state.campFilters.largePlots || c.largePlots) && (!dogEff || c.dogFriendly))
       .map(c => ({ ...c, geo: getCampRouteMetrics(c) }))
       .filter(c => {
-        if (state.campScope === 'dest') return c.geo.isAtDest || (c.geo.destKm === Infinity && c.country === destCode);
+        if (state.campScope === 'dest') return c.geo.isAtDest;
         if (state.campScope === 'route') return c.geo.isOnRoute;
-        return true;
+        // 'all' STRICTLY shows ONLY camps at destination OR directly along the active route!
+        return c.geo.isAtDest || c.geo.isOnRoute;
       });
 
     enriched.sort((a, b) => {
       if (state.campSort === 'price') return (a.priceEur - b.priceEur) || (b.rating - a.rating);
       if (state.campSort === 'rating') return (b.rating - a.rating) || (a.geo.destKm - b.geo.destKm);
-      // 'relevance': At destination first (by distance), then on-route (by corridor detour), then rest
-      const rank = x => (x.geo.isAtDest ? 0 : x.geo.isOnRoute ? 1 : 2);
-      return (rank(a) - rank(b)) || (a.geo.isAtDest ? a.geo.destKm - b.geo.destKm : a.geo.routeKm - b.geo.routeKm) || (b.rating - a.rating);
+      // 'relevance': At destination first (by distance to dest), then on-route in driving order
+      if (a.geo.isAtDest !== b.geo.isAtDest) return a.geo.isAtDest ? -1 : 1;
+      if (a.geo.isAtDest) return (a.geo.destKm - b.geo.destKm) || (b.rating - a.rating);
+      return (a.geo.progress - b.geo.progress) || (a.geo.routeKm - b.geo.routeKm);
     });
 
     const viaCampIds = new Set(state.viaPoints.map(v => v.campId).filter(Boolean));
@@ -2454,14 +2578,14 @@
       if (i !== -1) savedTrips[i] = entry; else savedTrips.unshift(entry);
       persistSavedTrips(); renderSavedTripsList(); showToast(`Cesta „${name}“ uložena.`);
     });
-    document.getElementById('btn-reset-trip').addEventListener('click', () => { state = createDefaultState(); updateAll(); fetchLiveRatesAndFuel(false); switchTab('trasa'); showToast('Obnovena výchozí trasa (vaše uložené auto a předvolby zůstaly zachovány).'); });
+    document.getElementById('btn-reset-trip').addEventListener('click', () => { state = createDefaultState(); updateAll(); fetchLiveRatesAndFuel(false); tryRefineRoadDistancesOnline(); switchTab('trasa'); showToast('Obnovena výchozí trasa (vaše uložené auto a předvolby zůstaly zachovány).'); });
     document.getElementById('saved-trips-list').addEventListener('click', e => {
       const lb = e.target.closest('[data-load-trip]');
       if (lb) {
         const f = savedTrips.find(t => t.id === lb.dataset.loadTrip); if (!f) return;
         const d = createDefaultState();
         state = { ...d, ...JSON.parse(JSON.stringify(f.snapshot)), origin: { ...d.origin, ...(f.snapshot.origin || {}) }, destination: { ...d.destination, ...(f.snapshot.destination || {}) }, campFilters: { ...d.campFilters, ...(f.snapshot.campFilters || {}) }, checklistDone: { ...d.checklistDone, ...(f.snapshot.checklistDone || {}) }, budget: { ...d.budget, ...(f.snapshot.budget || {}) } };
-        updateAll(); switchTab('trasa'); showToast(`Načtena cesta: „${f.name}“.`); return;
+        updateAll(); tryRefineRoadDistancesOnline(); switchTab('trasa'); showToast(`Načtena cesta: „${f.name}“.`); return;
       }
       const db = e.target.closest('[data-delete-trip]');
       if (db) { savedTrips = savedTrips.filter(t => t.id !== db.dataset.deleteTrip); persistSavedTrips(); renderSavedTripsList(); showToast('Uložená cesta smazána.'); }
@@ -2473,6 +2597,7 @@
     switchTab(state.activeTab || 'trasa');
     updateAll();
     fetchLiveRatesAndFuel(false);
+    tryRefineRoadDistancesOnline();
     window.addEventListener('pagehide', persistCurrentState);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') persistCurrentState();
