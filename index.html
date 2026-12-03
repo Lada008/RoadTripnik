@@ -137,7 +137,10 @@
         </div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:11px;">
-          <button type="button" class="btn btn-sm btn-forest-soft" id="btn-add-via">+ Cestovat přes…</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="btn btn-sm btn-forest-soft" id="btn-add-via">+ Cestovat přes…</button>
+            <button type="button" class="btn btn-xs" id="btn-save-home" title="Zapamatovat si výchozí místo Odkud jako váš domov">⌂ Uložit start jako domov</button>
+          </div>
           <span class="hint mono" id="route-distance-badge">Trasa: ~1 580 km celkem</span>
         </div>
 
@@ -383,10 +386,10 @@
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Alpské tunely, trajekty &amp; vlastní poplatky</h2>
-            <p class="card-desc">Zaškrtněte tunely na vaší trase nebo přidejte parkovné či trajekt.</p>
+            <h2 class="card-title" id="tunnels-card-title">Úsekové poplatky, tunely a trajekty na vaší trase</h2>
+            <p class="card-desc" id="tunnels-card-desc">Zobrazují se pouze poplatky relevantní pro země vaší aktuální trasy.</p>
           </div>
-          <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.82rem;font-weight:600;cursor:pointer;">
+          <label id="tunnels-rt-wrap" style="display:inline-flex;align-items:center;gap:7px;font-size:0.82rem;font-weight:600;cursor:pointer;">
             <input type="checkbox" id="chk-tunnels-rt" checked style="width:16px;height:16px;accent-color:var(--accent-forest);" />
             Počítat 2× (tam a zpět)
           </label>
@@ -397,12 +400,14 @@
         <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
           <label class="section-label">Přidat vlastní poplatek</label>
           <div class="custom-fee-form">
-            <input type="text" id="fee-name" placeholder="Např. Trajekt Cres / Parkovné Plitvice" />
+            <input type="text" id="fee-name" placeholder="Např. Parkovné / Trajekt / Mýto" />
             <input type="number" id="fee-amount" min="0" step="0.5" placeholder="Částka" />
             <select id="fee-currency" aria-label="Měna">
-              <option value="EUR">EUR</option>
-              <option value="CZK">CZK</option>
-              <option value="PLN">PLN</option>
+              <option value="EUR">EUR (€)</option>
+              <option value="CZK">CZK (Kč)</option>
+              <option value="PLN">PLN (zł)</option>
+              <option value="HUF">HUF (Ft)</option>
+              <option value="BAM">BAM (KM)</option>
             </select>
             <button type="button" class="btn btn-forest" id="btn-add-fee">+ Přidat</button>
           </div>
@@ -452,7 +457,7 @@
     </section>
 
     <!-- ===================================================================
-         ZÁLOŽKA 4: KEMPY PODLE OBLÍBENOSTI
+         ZÁLOŽKA 4: KEMPY PO TRASE I V CÍLI
          =================================================================== -->
     <section class="tab-panel" id="panel-kempy" role="tabpanel">
       <div class="selected-banner" id="selected-camp-strip" style="display:none;"></div>
@@ -460,21 +465,33 @@
       <div class="card">
         <div class="card-header" style="margin-bottom:10px;">
           <div>
-            <h2 class="card-title">Ověřené kempy v cílových zemích</h2>
-            <p class="card-desc">Vybraný kemp se jedním kliknutím propíše do rozpočtu ubytování.</p>
+            <h2 class="card-title">Kempy po aktuální trase i v cíli</h2>
+            <p class="card-desc">Kempy se řadí podle vaší trasy – jedním klikem přidáte nocleh po cestě nebo propíšete cenu do rozpočtu.</p>
           </div>
           <select id="camp-sort-select" style="width:auto;min-height:36px;padding:5px 10px;" aria-label="Řazení kempů">
+            <option value="relevance">Řadit: Nejbližší trase / cíli</option>
             <option value="rating">Řadit: Oblíbenost (★)</option>
-            <option value="price">Řadit: Nejlevnější (€)</option>
+            <option value="price">Řadit: Nejlevnější</option>
           </select>
+        </div>
+
+        <div class="segmented-bar" role="tablist" style="margin-bottom:12px;">
+          <button type="button" class="seg-btn active" data-camp-scope="all">Vše na trase i v cíli</button>
+          <button type="button" class="seg-btn" data-camp-scope="dest">V cíli (na místě)</button>
+          <button type="button" class="seg-btn" data-camp-scope="route">Po cestě (nocleh)</button>
         </div>
 
         <div class="filter-strip" id="camp-country-pills" style="margin-bottom:10px;"></div>
 
-        <div class="filter-strip">
+        <div class="filter-strip" style="margin-bottom:12px;">
           <button type="button" class="pill-btn" id="flt-rooftop">Střešní stan</button>
           <button type="button" class="pill-btn" id="flt-caravan">Velké parcely + el. (karavany)</button>
           <button type="button" class="pill-btn" id="flt-dog">Pes povolen</button>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--border);">
+          <span class="hint" id="osm-camps-status">Kromě ověřených kempů lze dohledat živé kempy z OpenStreetMap přímo u vašeho cíle a v polovině trasy.</span>
+          <button type="button" class="btn btn-sm btn-forest-soft" id="btn-find-osm-camps">🔍 Najít další kempy u cíle a po trase (OSM)</button>
         </div>
       </div>
 
@@ -498,6 +515,18 @@
         <div class="filter-strip" id="rules-quick-toggles"></div>
       </div>
 
+      <!-- Chytrý kontrolní seznam před odjezdem (pamatuje si odškrtnuté) -->
+      <div class="card" id="pretrip-checklist-card">
+        <div class="card-header" style="margin-bottom:10px;">
+          <div>
+            <h2 class="card-title">Kontrolní seznam před odjezdem</h2>
+            <p class="card-desc" id="pretrip-progress-hint">Připraveno na míru vaší trase a výbavě – odškrtnuté položky se pamatují.</p>
+          </div>
+          <button type="button" class="btn btn-xs" id="btn-reset-checklist">Vynulovat</button>
+        </div>
+        <div class="checklist-list" id="pretrip-checklist"></div>
+      </div>
+
       <div id="rules-content-wrap" style="display:flex;flex-direction:column;gap:14px;"></div>
     </section>
 
@@ -511,7 +540,7 @@
         <div class="card-header">
           <div>
             <h2 class="card-title">Celkový rozpočet expedice</h2>
-            <p class="card-desc">Živý výpočet paliva, mýta, ubytování, jídla, vstupů a finanční rezervy.</p>
+            <p class="card-desc">Živý výpočet paliva, mýta, ubytování, jídla, vstupů a finanční rezervy v měně cílové země i v Kč.</p>
           </div>
         </div>
 
@@ -537,6 +566,27 @@
           <span class="section-label" style="margin-bottom:4px;">Rozpad nákladů</span>
           <div class="chart-bar" id="cost-chart-bar"></div>
           <div class="chart-legend" id="cost-chart-legend"></div>
+        </div>
+      </div>
+
+      <!-- Rychlá kalkulačka měny cílové země (užitečné na místě v obchodě / kempu) -->
+      <div class="card" id="fx-converter-card">
+        <div class="card-header" style="margin-bottom:10px;">
+          <div>
+            <h2 class="card-title" id="fx-conv-title">Rychlý převodník měny na cestě</h2>
+            <p class="card-desc" id="fx-conv-rate-hint">Aktuální kurz ČNB/ECB – stačí zadat cenu z obchodu, kempu nebo restaurace.</p>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:end;">
+          <div>
+            <label class="section-label" for="input-fx-local" id="lbl-fx-local">Částka v cizí měně</label>
+            <input type="number" id="input-fx-local" min="0" step="1" value="100" />
+          </div>
+          <div class="mono" style="padding-bottom:10px;font-weight:700;color:var(--text-muted);">=</div>
+          <div>
+            <label class="section-label" for="input-fx-czk">V českých korunách (Kč)</label>
+            <input type="number" id="input-fx-czk" min="0" step="1" value="550" />
+          </div>
         </div>
       </div>
 
@@ -572,7 +622,7 @@
                 <input type="number" id="input-budget-nights" min="0" max="90" value="7" />
               </div>
               <div>
-                <label class="section-label" for="input-budget-night-eur">EUR / noc</label>
+                <label class="section-label" for="input-budget-night-eur" id="lbl-night-price-curr">Cena / noc (EUR)</label>
                 <input type="number" id="input-budget-night-eur" min="0" step="1" value="42" />
               </div>
             </div>
@@ -595,7 +645,7 @@
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
               <div>
-                <label class="section-label" for="input-budget-acts-eur">Vstupy a atrakce celkem (EUR)</label>
+                <label class="section-label" for="input-budget-acts-eur" id="lbl-acts-curr">Vstupy a atrakce celkem (EUR)</label>
                 <input type="number" id="input-budget-acts-eur" min="0" step="5" value="80" />
               </div>
               <div>

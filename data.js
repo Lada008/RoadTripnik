@@ -15,13 +15,23 @@ window.ROADTRIPNIK_DATA = (() => {
   const DEFAULT_RATES = {
     EUR: 24.335,
     PLN: 5.502,
+    HUF: 0.0663,
+    BAM: 12.442,
     date: '2026-12-02',
     source: 'ČNB / ECB'
   };
 
+  const CURRENCIES = {
+    CZK: { code: 'CZK', symbol: 'Kč', name: 'Česká koruna', decimals: 0 },
+    EUR: { code: 'EUR', symbol: '€', name: 'Euro', decimals: 2 },
+    PLN: { code: 'PLN', symbol: 'zł', name: 'Polský zlotý', decimals: 2 },
+    HUF: { code: 'HUF', symbol: 'Ft', name: 'Maďarský forint', decimals: 0 },
+    BAM: { code: 'BAM', symbol: 'KM', name: 'Bosenská marka', decimals: 2 }
+  };
+
   const FUEL_META = {
-    date: '2026-11-30',
-    source: 'EK Weekly Oil Bulletin / EU data'
+    date: '2026-12-03',
+    source: 'EK Weekly Oil Bulletin'
   };
 
   // Aktuální ceny PHM v Evropě (EUR/l, EK Weekly Oil Bulletin / EU data – automaticky aktualizováno přes live-data.json)
@@ -307,11 +317,11 @@ window.ROADTRIPNIK_DATA = (() => {
 
   const COUNTRIES = {
     CZ: {
-      code: 'CZ', name: 'Česko', speeds: { city: 50, road: 90, highway: 130, trailer: 80 }, speedsText: '50 / 90 / 130 (přívěs 80)',
+      code: 'CZ', name: 'Česko', currency: 'CZK', speeds: { city: 50, road: 90, highway: 130, trailer: 80 }, speedsText: '50 / 90 / 130 (přívěs 80)',
       calcToll(days, hasTrailer, rates, opts) {
-        if (opts && opts.hasCzAnnual) return { label: 'Roční známka (již mám)', detail: 'Zahrnuto jako 0 Kč – vlastní platná e-známka.', amountCZK: 0, amountEUR: 0, surchargeNote: null };
+        if (opts && opts.hasCzAnnual) return { label: 'Roční známka (již mám)', detail: 'Zahrnuto jako 0 Kč – vlastní platná e-známka.', currency: 'CZK', amountLocal: 0, amountCZK: 0, amountEUR: 0, surchargeNote: null };
         const is10 = days <= 10, czk = is10 ? 290 : 460;
-        return { label: is10 ? 'Elektronická známka 10 dní' : 'Elektronická známka 30 dní', detail: hasTrailer ? 'Přívěs v ČR nevyžaduje druhou známku (pokud tažné auto ≤ 3,5 t).' : 'Platí pro vozidla do 3,5 t (edalnice.cz).', amountCZK: czk, amountEUR: czk / rates.EUR, surchargeNote: hasTrailer ? 'Vozidlo nad 3,5 t (obytňák) podléhá výkonovému mýtu (OBU).' : null };
+        return { label: is10 ? 'Elektronická známka 10 dní' : 'Elektronická známka 30 dní', detail: hasTrailer ? 'Přívěs v ČR nevyžaduje druhou známku (pokud tažné auto ≤ 3,5 t).' : 'Platí pro vozidla do 3,5 t (edalnice.cz).', currency: 'CZK', amountLocal: czk, amountCZK: czk, amountEUR: czk / rates.EUR, surchargeNote: hasTrailer ? 'Vozidlo nad 3,5 t (obytňák) podléhá výkonovému mýtu (OBU).' : null };
       },
       rules: {
         bans: 'Autokamery jsou povoleny pro osobní účely (nesmí bránit výhledu). Aktivní antiradary (rušičky) zakázány, Waze tolerováno. Alkohol 0,0 ‰.',
@@ -323,14 +333,14 @@ window.ROADTRIPNIK_DATA = (() => {
       }
     },
     AT: {
-      code: 'AT', name: 'Rakousko', speeds: { city: 50, road: 100, highway: 130, trailer: '80–100' }, speedsText: '50 / 100 / 130 (přívěs 80–100)',
+      code: 'AT', name: 'Rakousko', currency: 'EUR', speeds: { city: 50, road: 100, highway: 130, trailer: '80–100' }, speedsText: '50 / 100 / 130 (přívěs 80–100)',
       calcToll(days, hasTrailer, rates) {
         let baseEur, label;
         if (days <= 1) { baseEur = 9.60; label = 'Digitální známka 1 den'; }
         else if (days <= 10) { baseEur = 12.80; label = 'Digitální známka 10 dní'; }
         else { baseEur = 32.00; label = 'Digitální známka 2 měsíce'; }
         const totalEur = baseEur + (hasTrailer ? 42.00 : 0);
-        return { label, detail: days > 10 ? 'POZOR: 2měsíční digitální známka koupená online soukromou osobou platí až za 18 dní!' : '1denní a 10denní digitální známka ASFINAG platí okamžitě.', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Odhad GO-Box (+42 € tam a zpět) pro obytňák > 3,5 t. Auto ≤ 3,5 t s přívěsem druhou známku neplatí.' : null };
+        return { label, detail: days > 10 ? 'POZOR: 2měsíční digitální známka koupená online soukromou osobou platí až za 18 dní!' : '1denní a 10denní digitální známka ASFINAG platí okamžitě.', currency: 'EUR', amountLocal: totalEur, amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Odhad GO-Box (+42 € tam a zpět) pro obytňák > 3,5 t. Auto ≤ 3,5 t s přívěsem druhou známku neplatí.' : null };
       },
       rules: {
         bans: 'Autokamery jsou v Rakousku přísně omezeny (DSGVO – pokuty až 10 000 €, doporučeno kameru sundat nebo vypnout!). Antiradary zakázány, hlásiče radarů raději vypnout.',
@@ -342,10 +352,10 @@ window.ROADTRIPNIK_DATA = (() => {
       }
     },
     SI: {
-      code: 'SI', name: 'Slovinsko', speeds: { city: 50, road: 90, highway: 130, trailer: '80–100' }, speedsText: '50 / 90 / 130 (přívěs 80–100)',
+      code: 'SI', name: 'Slovinsko', currency: 'EUR', speeds: { city: 50, road: 90, highway: 130, trailer: '80–100' }, speedsText: '50 / 90 / 130 (přívěs 80–100)',
       calcToll(days, hasTrailer, rates) {
         const is7 = days <= 7, baseEur = is7 ? 16.00 : 32.00, totalEur = hasTrailer ? baseEur * 2 : baseEur;
-        return { label: hasTrailer ? (is7 ? 'E-vinjeta 7 dní (třída 2B)' : 'E-vinjeta 30 dní (třída 2B)') : (is7 ? 'E-vinjeta 7 dní (třída 2A)' : 'E-vinjeta 30 dní (třída 2A)'), detail: 'Elektronická známka na SPZ (evinjeta.dars.si), platí okamžitě. Při cestě 8+ dní je nutná 30denní.', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Navýšení na třídu 2B (výška nad přední nápravou ≥ 1,3 m / obytňák = 2× cena).' : null };
+        return { label: hasTrailer ? (is7 ? 'E-vinjeta 7 dní (třída 2B)' : 'E-vinjeta 30 dní (třída 2B)') : (is7 ? 'E-vinjeta 7 dní (třída 2A)' : 'E-vinjeta 30 dní (třída 2A)'), detail: 'Elektronická známka na SPZ (evinjeta.dars.si), platí okamžitě. Při cestě 8+ dní je nutná 30denní.', currency: 'EUR', amountLocal: totalEur, amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Navýšení na třídu 2B (výška nad přední nápravou ≥ 1,3 m / obytňák = 2× cena).' : null };
       },
       rules: {
         bans: 'Autokamery tolerovány pro soukromé účely (nezveřejňovat SPZ). Antiradary zakázány. Alkohol max. 0,5 ‰ (mladí řidiči 0,0 ‰).',
@@ -357,10 +367,21 @@ window.ROADTRIPNIK_DATA = (() => {
       }
     },
     HR: {
-      code: 'HR', name: 'Chorvatsko', speeds: { city: 50, road: 90, highway: 130, trailer: 90 }, speedsText: '50 / 90 / 130 (přívěs 90)',
-      calcToll(days, hasTrailer, rates) {
-        const totalEur = (hasTrailer ? 43.50 : 28.00) * 2;
-        return { label: hasTrailer ? 'Úsekové mýto kat. II/III (2× tam a zpět)' : 'Úsekové mýto kat. I (2× tam a zpět)', detail: 'Orientačně trasa Macelj/Goričan ↔ Zadar (HAC). Platba kartou, hotově nebo ENC (-21,7 %).', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Vyšší mýtná kategorie II/III pro soupravu s přívěsem / obytňák (+31 € tam a zpět).' : null };
+      code: 'HR', name: 'Chorvatsko', currency: 'EUR', speeds: { city: 50, road: 90, highway: 130, trailer: 90 }, speedsText: '50 / 90 / 130 (přívěs 90)',
+      calcToll(days, hasTrailer, rates, opts) {
+        const lat = opts?.destCoords?.[0] ?? 44.2;
+        const mult = opts?.roundTrip === false ? 1 : 2;
+        let oneWay = 24.00, zoneDesc = 'Severní Dalmácie (Zadar / Paklenica / Šibenik)';
+        if (lat >= 44.75) { oneWay = 13.50; zoneDesc = 'Istrie / Kvarner / Záhřeb'; }
+        else if (lat < 43.65) { oneWay = 31.00; zoneDesc = 'Střední a Jižní Dalmácie (Split / Makarská / Živogošće)'; }
+        const unit = hasTrailer ? Number((oneWay * 1.52).toFixed(2)) : oneWay;
+        const totalEur = Number((unit * mult).toFixed(2));
+        return {
+          label: hasTrailer ? `Úsekové mýto kat. II/III (${mult === 2 ? 'tam i zpět' : '1 cesta'})` : `Úsekové mýto kat. I (${mult === 2 ? 'tam i zpět' : '1 cesta'})`,
+          detail: `Odhad dle cíle: ${zoneDesc} (${oneWay.toFixed(2)} €/cesta). S krabičkou ENC sleva 21,7 %.`,
+          currency: 'EUR', amountLocal: totalEur, amountEUR: totalEur, amountCZK: totalEur * rates.EUR,
+          surchargeNote: hasTrailer ? `Vyšší mýtná kategorie II/III pro soupravu / karavan (~${unit.toFixed(2)} €/cesta).` : null
+        };
       },
       rules: {
         bans: 'Autokamery povoleny. Antiradary zakázány. Telefon jen s hands-free. Alkohol max. 0,5 ‰ (do 24 let 0,0 ‰).',
@@ -372,10 +393,10 @@ window.ROADTRIPNIK_DATA = (() => {
       }
     },
     SK: {
-      code: 'SK', name: 'Slovensko', speeds: { city: 50, road: 90, highway: 130, trailer: 90 }, speedsText: '50 / 90 / 130 (přívěs 90)',
+      code: 'SK', name: 'Slovensko', currency: 'EUR', speeds: { city: 50, road: 90, highway: 130, trailer: 90 }, speedsText: '50 / 90 / 130 (přívěs 90)',
       calcToll(days, hasTrailer, rates) {
         const is10 = days <= 10, single = is10 ? 10.80 : 17.10, totalEur = hasTrailer ? single * 2 : single;
-        return { label: is10 ? 'E-známka 10 dní' : 'E-známka 30 dní', detail: 'Elektronická známka na SPZ (eznamka.sk).', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? `Automaticky připočtena 2. známka pro přívěs O2 (+${single.toFixed(2)} €) – na SK povinná u soupravy > 3,5 t!` : null };
+        return { label: is10 ? 'E-známka 10 dní' : 'E-známka 30 dní', detail: 'Elektronická známka na SPZ (eznamka.sk).', currency: 'EUR', amountLocal: totalEur, amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? `Automaticky připočtena 2. známka pro přívěs O2 (+${single.toFixed(2)} €) – na SK povinná u soupravy > 3,5 t!` : null };
       },
       rules: {
         bans: 'Autokamery nesmí bránit výhledu. Antiradary zakázány (pokuta až 300 €). Alkohol 0,0 ‰!',
@@ -387,40 +408,69 @@ window.ROADTRIPNIK_DATA = (() => {
       }
     },
     PL: {
-      code: 'PL', name: 'Polsko', speeds: { city: 50, road: 90, highway: 140, trailer: 80 }, speedsText: '50 / 90 / 140 (přívěs 80)',
+      code: 'PL', name: 'Polsko', currency: 'PLN', speeds: { city: 50, road: 90, highway: 140, trailer: 80 }, speedsText: '50 / 90 / 140 (přívěs 80)',
       calcToll(days, hasTrailer, rates) {
-        const totalPln = 120 + (hasTrailer ? 140 : 0), czk = totalPln * rates.PLN;
-        return { label: hasTrailer ? `Koncesní mýto + e-TOLL (${totalPln} PLN)` : `Koncesní dálnice A1/A2/A4 (~${totalPln} PLN)`, detail: `Státní dálnice do 3,5 t zdarma. Kurz ${rates.PLN.toFixed(2)} CZK/PLN.`, amountCZK: czk, amountEUR: czk / rates.EUR, surchargeNote: hasTrailer ? 'Souprava nad 3,5 t musí v Polsku platit elektronické mýto e-TOLL PL na všech dálnicích!' : null };
+        const totalPln = hasTrailer ? 140 : 0;
+        const czk = totalPln * rates.PLN;
+        return {
+          label: hasTrailer ? 'Elektronické mýto e-TOLL PL (>3,5 t)' : 'Státní dálnice a rychlostní silnice ZDARMA (0 zł)',
+          detail: hasTrailer
+            ? `Souprava nad 3,5 t platí e-TOLL PL na dálnicích i rychlostních silnicích. Kurz ${rates.PLN.toFixed(2)} Kč/zł.`
+            : 'Všechny státní dálnice (A1/A2/A4 GDDKiA) i rychlostní silnice (S3/S5/S7/S8) jsou do 3,5 t zdarma! Pokud jedete po soukromém úseku (A1 Toruń–Gdaňsk, A4 Katowice–Krakov, A2), zaškrtněte jej níže.',
+          currency: 'PLN', amountLocal: totalPln, amountCZK: czk, amountEUR: czk / rates.EUR,
+          surchargeNote: hasTrailer ? 'Souprava nad 3,5 t musí mít registraci v systému e-TOLL PL (odhad ~140 zł).' : null
+        };
       },
       rules: {
         bans: 'Autokamery povoleny. Antiradary zakázány. Alkohol max. 0,2 ‰. Celoroční svícení.',
         wildCamping: 'Program „Zanocuj w lesie“ umožňuje bezplatné nocování v označených lesích. U Baltu a v NP zakázáno.',
-        equipment: 'Hasicí přístroj (cizincům silně doporučen), trojúhelník, reflexní vesta.',
+        equipment: 'Hasicí přístroj (cizincům silně doporučen), trojúhelník, reflexní vesta. Platí se ve zlotých (PLN / zł).',
         trailer: 'Max. 80 km/h na dálnici, 70 km/h mimo obec. Soupravy nad 3,5 t povinně podléhají e-TOLL PL.',
         dog: 'Europas, čip, vzteklina. Do většiny polských NP (včetně polských Tater – TPN) je vstup se psem zakázán!',
         drone: 'Před každým vzletem povinný check-in v aplikaci DroneTower (PAŻP). Zákaz v NP bez povolení.'
       }
     },
     HU: {
-      code: 'HU', name: 'Maďarsko', speeds: { city: 50, road: 90, highway: 130, trailer: 80 }, speedsText: '50 / 90 / 130 (přívěs 80)',
+      code: 'HU', name: 'Maďarsko', currency: 'HUF', speeds: { city: 50, road: 90, highway: 130, trailer: 80 }, speedsText: '50 / 90 / 130 (přívěs 80)',
       calcToll(days, hasTrailer, rates) {
-        const is10 = days <= 10, baseEur = is10 ? 18.00 : 28.50, totalEur = hasTrailer ? baseEur * 2 : baseEur;
-        return { label: is10 ? 'E-Matrica D1 – 10 dní' : 'E-Matrica D1 – 30 dní', detail: 'Elektronická známka na SPZ (nemzetiutdij.hu). Uschovejte doklad 2 roky!', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? `Známka kat. U pro přívěs (+${baseEur.toFixed(2)} €) u dodávek/obytňáků kat. D2.` : null };
+        let baseHuf, label;
+        if (days <= 1) { baseHuf = 5550; label = 'E-Matrica D1 – 1 den'; }
+        else if (days <= 10) { baseHuf = 6900; label = 'E-Matrica D1 – 10 dní'; }
+        else { baseHuf = 11170; label = 'E-Matrica D1 – 30 dní'; }
+        const totalHuf = hasTrailer ? baseHuf * 2 : baseHuf;
+        const czk = totalHuf * (rates.HUF || 0.0663);
+        return {
+          label,
+          detail: `Elektronická známka na SPZ (nemzetiutdij.hu). Uschovejte doklad 2 roky! Kurz 100 Ft = ${((rates.HUF || 0.0663) * 100).toFixed(2)} Kč.`,
+          currency: 'HUF', amountLocal: totalHuf, amountCZK: czk, amountEUR: czk / rates.EUR,
+          surchargeNote: hasTrailer ? `Připočtena známka kat. U pro přívěs (+${baseHuf.toLocaleString('cs-CZ')} Ft) u vozidel kat. D2.` : null
+        };
       },
       rules: {
         bans: 'Autokamery omezeny (nezveřejňovat osoby). Antiradary zakázány. Alkohol přísně 0,0 ‰!',
         wildCamping: 'Zakázáno v NP a u Balatonu. Mimo chráněná území tolerováno 24h přespání bez kempování.',
-        equipment: 'Vesty pro všechny v kabině, trojúhelník, lékárnička typu B, náhradní žárovky.',
+        equipment: 'Vesty pro všechny v kabině, trojúhelník, lékárnička typu B, náhradní žárovky. Platí se ve forintech (HUF / Ft).',
         trailer: 'Max. 80 km/h na dálnici, 70 km/h mimo obec. Dodávky/obytňáky (D2) potřebují pro přívěs známku U.',
         dog: 'Europas, čip, vzteklina. U Balatonu využívejte vyhrazené psí pláže (Fonyód, Keszthely).',
         drone: 'V obydlených oblastech vyžadováno povolení a aplikace mydronespace + EASA registrace.'
       }
     },
     IT: {
-      code: 'IT', name: 'Itálie', speeds: { city: 50, road: 90, highway: 130, trailer: 80 }, speedsText: '50 / 90 / 130 (přívěs 80)',
-      calcToll(days, hasTrailer, rates) {
-        const totalEur = (hasTrailer ? 34.00 : 24.00) * 2;
-        return { label: hasTrailer ? 'Úsekové mýto třída 3/4 (2× tam a zpět)' : 'Úsekové mýto třída A (2× tam a zpět)', detail: 'Orientačně Tarvisio/Brenner ↔ severní Jadran nebo Garda.', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Vyšší sazba dle počtu náprav (3–4 nápravy, +20 € tam a zpět).' : null };
+      code: 'IT', name: 'Itálie', currency: 'EUR', speeds: { city: 50, road: 90, highway: 130, trailer: 80 }, speedsText: '50 / 90 / 130 (přívěs 80)',
+      calcToll(days, hasTrailer, rates, opts) {
+        const lat = opts?.destCoords?.[0] ?? 45.4;
+        const mult = opts?.roundTrip === false ? 1 : 2;
+        let oneWay = 21.00, zoneDesc = 'Lago di Garda / Benátky / severní Jadran';
+        if (lat >= 45.75) { oneWay = 13.00; zoneDesc = 'Dolomity / Jižní Tyrolsko / Terst'; }
+        else if (lat < 44.5) { oneWay = 32.00; zoneDesc = 'Toskánsko a jižněji'; }
+        const unit = hasTrailer ? Number((oneWay * 1.45).toFixed(2)) : oneWay;
+        const totalEur = Number((unit * mult).toFixed(2));
+        return {
+          label: hasTrailer ? `Úsekové mýto třída 3/4 (${mult === 2 ? 'tam i zpět' : '1 cesta'})` : `Úsekové mýto třída A (${mult === 2 ? 'tam i zpět' : '1 cesta'})`,
+          detail: `Odhad dle cíle: ${zoneDesc} (${oneWay.toFixed(2)} €/cesta).`,
+          currency: 'EUR', amountLocal: totalEur, amountEUR: totalEur, amountCZK: totalEur * rates.EUR,
+          surchargeNote: hasTrailer ? 'Vyšší sazba dle počtu náprav (3–4 nápravy).' : null
+        };
       },
       rules: {
         bans: 'Autokamery povoleny. Antiradary zakázány. Pozor na ZTL zóny v centrech měst – automatické pokuty z kamer!',
@@ -432,9 +482,9 @@ window.ROADTRIPNIK_DATA = (() => {
       }
     },
     DE: {
-      code: 'DE', name: 'Německo', speeds: { city: 50, road: 100, highway: '130*', trailer: '80–100' }, speedsText: '50 / 100 / dopor. 130 (přívěs 80–100)',
+      code: 'DE', name: 'Německo', currency: 'EUR', speeds: { city: 50, road: 100, highway: '130*', trailer: '80–100' }, speedsText: '50 / 100 / dopor. 130 (přívěs 80–100)',
       calcToll(days, hasTrailer) {
-        return { label: 'Dálnice zdarma (do 3,5 t)', detail: 'Osobní auta i soukromé obytné vozy neplatí dálniční poplatek.', amountEUR: 0, amountCZK: 0, surchargeNote: hasTrailer ? 'Soukromé obytňáky a karavany jsou od Toll Collect osvobozeny.' : null };
+        return { label: 'Dálnice zdarma (do 3,5 t)', detail: 'Osobní auta i soukromé obytné vozy neplatí dálniční poplatek.', currency: 'EUR', amountLocal: 0, amountEUR: 0, amountCZK: 0, surchargeNote: hasTrailer ? 'Soukromé obytňáky a karavany jsou od Toll Collect osvobozeny.' : null };
       },
       rules: {
         bans: 'HLÁSIČE RADARŮ (vč. Waze/Blitzer.de v mobilu řidiče i spolujezdce!) jsou v DE PŘÍSNĚ ZAKÁZÁNY (pokuta 75 € + bod).',
@@ -446,25 +496,35 @@ window.ROADTRIPNIK_DATA = (() => {
       }
     },
     BA: {
-      code: 'BA', name: 'Bosna a Hercegovina', speeds: { city: 50, road: 80, highway: 130, trailer: 80 }, speedsText: '50 / 80 / 130 (přívěs 80)',
-      calcToll(days, hasTrailer, rates) {
-        const totalEur = hasTrailer ? 14.00 : 8.00;
-        return { label: hasTrailer ? 'Úsekové mýto A1 kat. II (2×)' : 'Úsekové mýto A1 kat. I (2×)', detail: 'Krátké dálniční úseky. Platba v BAM, EUR nebo kartou.', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Vyšší sazba kat. II pro soupravu/karavan.' : null };
+      code: 'BA', name: 'Bosna a Hercegovina', currency: 'BAM', speeds: { city: 50, road: 80, highway: 130, trailer: 80 }, speedsText: '50 / 80 / 130 (přívěs 80)',
+      calcToll(days, hasTrailer, rates, opts) {
+        const mult = opts?.roundTrip === false ? 1 : 2;
+        const unitBam = hasTrailer ? 13.50 : 7.50;
+        const totalBam = Number((unitBam * mult).toFixed(2));
+        const czk = totalBam * (rates.BAM || rates.EUR / 1.95583);
+        return {
+          label: hasTrailer ? `Úsekové mýto A1 kat. II (${mult === 2 ? 'tam i zpět' : '1 cesta'})` : `Úsekové mýto A1 kat. I (${mult === 2 ? 'tam i zpět' : '1 cesta'})`,
+          detail: 'Krátké dálniční úseky. Platba v konvertibilních markách (KM / BAM), kartou nebo v EUR.',
+          currency: 'BAM', amountLocal: totalBam, amountCZK: czk, amountEUR: czk / rates.EUR,
+          surchargeNote: hasTrailer ? 'Vyšší sazba kat. II pro soupravu/karavan.' : null
+        };
       },
       rules: {
         bans: 'Autokamery povoleny. Antiradary zakázány. Alkohol max. 0,3 ‰. Časté stacionární radary v obcích.',
         wildCamping: 'Oficiálně zakázáno; v horách POZOR NA ZBYTKOVÁ MINOVÁ POLE mimo zpevněné a značené cesty!',
-        equipment: 'Zelená karta povinně na hranicích, pas doporučen, trojúhelník, lékárnička, vesta, žárovky, tažné lano! BA není v EU – vypněte data!',
+        equipment: 'Zelená karta povinně na hranicích, pas doporučen, trojúhelník, lékárnička, vesta, žárovky, tažné lano! BA není v EU – vypněte data! Měna: KM (BAM).',
         trailer: 'Max. 80 km/h. Klikaté horské silnice s neosvětlenými tunely.',
         dog: 'Europas, čip, vzteklina + před cestou ověřte titraci protilátek proti vzteklině pro zpětný návrat do EU!',
         drone: 'Přísná regulace (BHDCA) – vyžaduje předchozí registraci a povolení.'
       }
     },
     ME: {
-      code: 'ME', name: 'Černá Hora', speeds: { city: 50, road: 80, highway: 100, trailer: 80 }, speedsText: '50 / 80 / 100 (přívěs 80)',
-      calcToll(days, hasTrailer, rates) {
-        const totalEur = hasTrailer ? 26.00 : 12.00;
-        return { label: hasTrailer ? 'Tunel Sozina + trajekt Boka (souprava, 2×)' : 'Tunel Sozina + trajekt Boka (2×)', detail: 'Úsekové mýto A1, tunel Sozina nebo trajekt Kamenari–Lepetane.', amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Zahrnut příplatek za délku soupravy na trajektu v Boce Kotorské.' : null };
+      code: 'ME', name: 'Černá Hora', currency: 'EUR', speeds: { city: 50, road: 80, highway: 100, trailer: 80 }, speedsText: '50 / 80 / 100 (přívěs 80)',
+      calcToll(days, hasTrailer, rates, opts) {
+        const mult = opts?.roundTrip === false ? 1 : 2;
+        const unitEur = hasTrailer ? 13.00 : 6.00;
+        const totalEur = Number((unitEur * mult).toFixed(2));
+        return { label: hasTrailer ? `Tunel Sozina / trajekt Boka (${mult === 2 ? '2×' : '1×'})` : `Tunel Sozina / trajekt Boka (${mult === 2 ? '2×' : '1×'})`, detail: 'Úsekové mýto A1, tunel Sozina nebo trajekt Kamenari–Lepetane.', currency: 'EUR', amountLocal: totalEur, amountEUR: totalEur, amountCZK: totalEur * rates.EUR, surchargeNote: hasTrailer ? 'Zahrnut příplatek za délku soupravy na trajektu v Boce Kotorské.' : null };
       },
       rules: {
         bans: 'Antiradary zakázány. Alkohol max. 0,3 ‰. Celoroční svícení. ME není v EU – vypněte mobilní roaming (kupte eSIM)!',
@@ -477,12 +537,19 @@ window.ROADTRIPNIK_DATA = (() => {
     }
   };
 
+  // Úsekové poplatky, tunely, trajekty a soukromé koncesní dálnice – ZOBRAZUJÍ SE POUZE PRO ZEMĚ NA VAŠÍ AKTUÁLNÍ TRASE!
   const ALPINE_TUNNELS = [
-    { id: 'karawanken', name: 'Karawankentunnel (A11 AT/SI)', desc: 'Hraniční tunel Villach ↔ Jesenice (Bled/Lublaň)', oneWayEur: 8.80, trailerExtraOneWay: 0 },
-    { id: 'tauern', name: 'Tauernautobahn (A10 Tauerntunnel + Katschberg)', desc: 'Hlavní alpský tah Salzburg ↔ Villach', oneWayEur: 14.50, trailerExtraOneWay: 0 },
-    { id: 'brenner', name: 'Brennerautobahn (A13 AT/IT)', desc: 'Průsmyk Innsbruck ↔ Brenner (Dolomity / Garda)', oneWayEur: 12.00, trailerExtraOneWay: 0 },
-    { id: 'pyhrn', name: 'Pyhrnautobahn (A9 Bosruck + Gleinalm)', desc: 'Trasa Linz ↔ Graz', oneWayEur: 18.50, trailerExtraOneWay: 0 },
-    { id: 'ferry_hr', name: 'Trajekt Jadrolinija (Pag / Krk–Cres / Brač)', desc: 'Ostrovní převoz – při soupravě automatický příplatek za délku', oneWayEur: 26.00, trailerExtraOneWay: 22.00 }
+    // Rakousko / Alpy
+    { id: 'karawanken', name: 'Karawankentunnel (A11 AT/SI)', desc: 'Hraniční tunel Villach ↔ Jesenice (Bled/Lublaň)', requiredCountries: ['AT', 'SI'], currency: 'EUR', oneWayAmount: 8.80, trailerExtraOneWay: 0 },
+    { id: 'tauern', name: 'Tauernautobahn (A10 Tauerntunnel + Katschberg)', desc: 'Alpský tah Salzburg ↔ Villach', requiredCountries: ['AT'], anyOfCountries: ['SI', 'IT', 'HR'], currency: 'EUR', oneWayAmount: 14.50, trailerExtraOneWay: 0 },
+    { id: 'brenner', name: 'Brennerautobahn (A13 AT/IT)', desc: 'Průsmyk Innsbruck ↔ Brenner (Dolomity / Garda)', requiredCountries: ['AT', 'IT'], currency: 'EUR', oneWayAmount: 12.00, trailerExtraOneWay: 0 },
+    { id: 'pyhrn', name: 'Pyhrnautobahn (A9 Bosruck + Gleinalm)', desc: 'Trasa Linz ↔ Graz', requiredCountries: ['AT'], anyOfCountries: ['SI', 'HR'], currency: 'EUR', oneWayAmount: 18.50, trailerExtraOneWay: 0 },
+    // Chorvatsko
+    { id: 'ferry_hr', name: 'Trajekt Jadrolinija (Pag / Krk–Cres / Brač)', desc: 'Ostrovní převoz – při soupravě automatický příplatek za délku', requiredCountries: ['HR'], currency: 'EUR', oneWayAmount: 26.00, trailerExtraOneWay: 22.00 },
+    // Polsko (jen soukromé koncesní úseky – ostatní státní dálnice do 3,5 t jsou zdarma!)
+    { id: 'pl_a1_amber', name: 'Polsko A1: Toruń ↔ Gdaňsk (AmberOne)', desc: 'Soukromý úsek směrem k Baltu (v létě občas zvýhodněn/zdarma – ověřte před odjezdem)', requiredCountries: ['PL'], currency: 'PLN', oneWayAmount: 29.90, trailerExtraOneWay: 41.00 },
+    { id: 'pl_a4_krakow', name: 'Polsko A4: Katowice ↔ Krakov (Stalexport)', desc: 'Placený úsek mezi Katovicemi a Krakovem (2× mýtnice po 18 zł)', requiredCountries: ['PL'], currency: 'PLN', oneWayAmount: 36.00, trailerExtraOneWay: 34.00 },
+    { id: 'pl_a2_konin', name: 'Polsko A2: Świecko ↔ Konin (Autostrada Wlkp.)', desc: 'Západovýchodní tah od Německa směrem na Poznaň a Varšavu', requiredCountries: ['PL'], currency: 'PLN', oneWayAmount: 141.00, trailerExtraOneWay: 115.00 }
   ];
 
   const POIS = [
@@ -555,13 +622,28 @@ window.ROADTRIPNIK_DATA = (() => {
     { id: 'camp_marina', name: 'Camping Marina di Venezia', country: 'IT', region: 'Cavallino-Treporti', coords: [45.4461, 12.4443], rating: 4.8, priceEur: 60, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Obrovská písečná pláž a samostatná psí pláž.' },
     { id: 'camp_mara', name: 'Mara Camping (Liptovský Trnovec)', country: 'SK', region: 'Liptovská Mara', coords: [49.1157, 19.5469], rating: 4.5, priceEur: 28, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Přímo na břehu Liptovské Mary s výhledem na Tatry.' },
     { id: 'camp_betula', name: 'Camping Villa Betula', country: 'SK', region: 'Liptovská Sielnica', coords: [49.1319, 19.5143], rating: 4.7, priceEur: 32, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Čistý rodinný kemp se skvělým zázemím pod Tatrami.' },
+    // PL – Balt, Krakov, Mazury, hory & tranzit
+    { id: 'camp_stogi_gdansk', name: 'Camping Stogi Nr 218 (Gdaňsk)', country: 'PL', region: 'Gdaňsk / Balt', coords: [54.3652, 18.7279], rating: 4.6, priceEur: 28, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Oblíbený kemp v borovém lese 400 m od široké písčité pláže a tramvají do centra Gdaňsku.' },
+    { id: 'camp_sopot34', name: 'Camping 34 / Sopot Kamienny Potok', country: 'PL', region: 'Sopoty / Trojměstí', coords: [54.4555, 18.5605], rating: 4.5, priceEur: 31, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Přímo u moře mezi Sopotami a Gdyní, čisté zázemí a cyklostezka podél pobřeží.' },
+    { id: 'camp_polaris_hel', name: 'Camping Polaris (poloostrov Hel – Chałupy)', country: 'PL', region: 'Poloostrov Hel (Balt)', coords: [54.7606, 18.5015], rating: 4.7, priceEur: 30, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Legendární surfařský kemp na kose Hel mezi zálivem a otevřeným mořem, ideální pro střešní stan.' },
+    { id: 'camp_ambre_leba', name: 'Camping Ambre (Łeba)', country: 'PL', region: 'Łeba / Słowiński NP', coords: [54.7634, 17.5612], rating: 4.7, priceEur: 29, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Moderní kemp kousek od pohyblivých písečných dun a pláže.' },
+    { id: 'camp_wodniak_mazury', name: 'Camping Wodniak (Mikołajki – Mazury)', country: 'PL', region: 'Mazurská jezera', coords: [53.7997, 21.5731], rating: 4.6, priceEur: 24, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Přímo u mazurských jezer, molo, půjčovna kajaků a klidný stín.' },
+    { id: 'camp_smok_krakow', name: 'Camping Smok (Krakov)', country: 'PL', region: 'Krakov / A4', coords: [50.0442, 19.8698], rating: 4.6, priceEur: 27, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Výborný klidný kemp u jižního obchvatu A4 s přímým spojem do centra Krakova.' },
+    { id: 'camp_tramp_torun', name: 'Camping Tramp (Toruň – tah A1 Balt)', country: 'PL', region: 'Toruň (po cestě na Balt)', coords: [53.0018, 18.6095], rating: 4.5, priceEur: 23, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Ideální tranzitní nocleh po cestě z ČR na Balt – výhled přes Vislu na gotickou Toruň.' },
     { id: 'camp_66', name: 'Camp66 (Ściegny u Karpacze)', country: 'PL', region: 'Krkonoše', coords: [50.7932, 15.7745], rating: 4.8, priceEur: 29, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Výhledový kemp na polské straně Sněžky, ohniště a bistro.' },
     { id: 'camp_krokiew', name: 'Camping Pod Krokwią', country: 'PL', region: 'Zakopane (Tatry)', coords: [49.2827, 19.9647], rating: 4.4, priceEur: 26, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Strategická poloha pod můstky kousek od tatranských dolin.' },
     { id: 'camp_fured', name: 'Balatontourist Füred Camping', country: 'HU', region: 'Balatonfüred', coords: [46.9498, 17.8820], rating: 4.5, priceEur: 38, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Velký kemp na severním břehu Balatonu s vlastní pláží.' },
+    { id: 'camp_arena_bp', name: 'Arena Camping Budapest', country: 'HU', region: 'Budapešť (tranzit)', coords: [47.4988, 19.1395], rating: 4.6, priceEur: 30, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Klidný městský kemp s metrem do centra, skvělý na 1–2 noci po cestě.' },
     { id: 'camp_hopfensee', name: 'Camping Hopfensee', country: 'DE', region: 'Füssen (Allgäu)', coords: [47.6033, 10.6746], rating: 4.8, priceEur: 50, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Pětihvězdičkový celoroční kemp u jezera pod Alpami.' },
     { id: 'camp_blagaj', name: 'Auto Camp Blagaj (Aganluk)', country: 'BA', region: 'Blagaj u Mostaru', coords: [43.2577, 17.8980], rating: 4.8, priceEur: 20, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Klidný kemp na břehu čisté řeky Buny, 15 min od Mostaru.' },
     { id: 'camp_razvrsje', name: 'Auto Camp Razvršje', country: 'ME', region: 'Žabljak (Durmitor)', coords: [43.1497, 19.1066], rating: 4.7, priceEur: 18, rooftopTent: true, largePlots: false, dogFriendly: true, desc: 'Horský kemp v borovém lese kousek od Černého jezera.' },
-    { id: 'camp_merkur', name: 'Autokemp Merkur Pasohlávky', country: 'CZ', region: 'Nové Mlýny', coords: [48.8983, 16.5675], rating: 4.4, priceEur: 27, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Klasika pod Pálavou přímo na trase směr Rakousko.' }
+    // CZ – Morava, Zlínsko, jižní Čechy, sever
+    { id: 'camp_merkur', name: 'Autokemp Merkur Pasohlávky', country: 'CZ', region: 'Nové Mlýny (tah AT)', coords: [48.8983, 16.5675], rating: 4.4, priceEur: 27, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Klasika pod Pálavou přímo na trase směr Rakousko.' },
+    { id: 'camp_luhacovice', name: 'ATC Luhačovice (u přehrady)', country: 'CZ', region: 'Luhačovice / Zlínsko', coords: [49.1156, 17.7720], rating: 4.5, priceEur: 24, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Klidný kemp přímo u Luhačovické přehrady s cyklostezkou do lázní.' },
+    { id: 'camp_roznov', name: 'Camping Rožnov pod Radhoštěm', country: 'CZ', region: 'Beskydy / Valašsko', coords: [49.4590, 18.1618], rating: 4.7, priceEur: 26, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Moderní kemp pod Radhoštěm, výborná základna pro Beskydy nebo tah na SK/PL.' },
+    { id: 'camp_lipno', name: 'Camping Lipno Modřín', country: 'CZ', region: 'Lipno / Šumava', coords: [48.6361, 14.2188], rating: 4.6, priceEur: 28, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Přímo u přehrady Lipno, skvělá zastávka před přejezdem do Horního Rakouska.' },
+    { id: 'camp_sedmihorky', name: 'Autokemp Sedmihorky', country: 'CZ', region: 'Český ráj (tah PL)', coords: [50.5621, 15.1972], rating: 4.7, priceEur: 26, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Krásný kemp pod Hruboskalskem, parádní zastávka na cestě do Polska.' },
+    { id: 'camp_graz_central', name: 'Camping Central Graz', country: 'AT', region: 'Graz / Štýrsko (tah A2/A9)', coords: [47.0398, 15.3944], rating: 4.4, priceEur: 36, rooftopTent: true, largePlots: true, dogFriendly: true, desc: 'Strategický tranzitní kemp u sjezdu Graz-West, ideální na přespání po cestě na jih.' }
   ];
 
   const RESTAURANTS = [
@@ -601,6 +683,7 @@ window.ROADTRIPNIK_DATA = (() => {
     VEHICLE_PROFILES,
     ALL_COUNTRIES,
     DEFAULT_RATES,
+    CURRENCIES,
     FUEL_META,
     FUEL_PRICES,
     CORRIDOR_TRANSIT,

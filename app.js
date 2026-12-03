@@ -9,6 +9,7 @@
 
   const DATA = window.ROADTRIPNIK_DATA;
   const STORAGE_CURRENT = 'roadtripnik_current_v3';
+  const STORAGE_PREFS = 'roadtripnik_user_prefs_v1';
   const STORAGE_TRIPS = 'roadtripnik_saved_trips_v1';
 
   const safeStorage = (() => {
@@ -19,7 +20,35 @@
     };
   })();
 
-  // Unified searchable catalog (~250+ real Czech & EU places with GPS, highway bypass coords & country)
+  function loadUserPrefs() {
+    const raw = safeStorage.get(STORAGE_PREFS);
+    if (!raw) return {};
+    try { const p = JSON.parse(raw); return p && typeof p === 'object' ? p : {}; } catch { return {}; }
+  }
+
+  function saveUserPrefsFromState(st) {
+    if (!st) return;
+    const prev = loadUserPrefs();
+    const prefs = {
+      ...prev,
+      vehicleProfile: st.vehicleProfile,
+      consumption: st.consumption,
+      tankLiters: st.tankLiters,
+      avgSpeed: st.avgSpeed,
+      fuelType: st.fuelType,
+      hasCzAnnual: Boolean(st.hasCzAnnual),
+      hasTrailer: Boolean(st.hasTrailer),
+      withDog: Boolean(st.withDog),
+      withDrone: Boolean(st.withDrone),
+      people: st.people,
+      navAvoidCityCenters: Boolean(st.navAvoidCityCenters),
+      tunnelsRoundTrip: Boolean(st.tunnelsRoundTrip),
+      checklistDone: st.checklistDone || {}
+    };
+    safeStorage.set(STORAGE_PREFS, JSON.stringify(prefs));
+  }
+
+  // Unified searchable catalog (~260+ real Czech & EU places with GPS, highway bypass coords & country)
   const SEARCH_CATALOG = (() => {
     const items = [];
     const seen = new Set();
@@ -39,26 +68,32 @@
   let liveMeta = {
     ratesDate: DATA.DEFAULT_RATES?.date || '2026-12-02',
     ratesSource: DATA.DEFAULT_RATES?.source || 'ČNB / ECB',
-    fuelDate: DATA.FUEL_META?.date || '2026-11-30',
+    fuelDate: DATA.FUEL_META?.date || '2026-12-03',
     fuelSource: DATA.FUEL_META?.source || 'EK Weekly Oil Bulletin',
     liveFetched: false
   };
 
+  let osmCamps = []; // Dynamically fetched real campsites near destination & along route via OSM Overpass
+
   function createDefaultState() {
+    const prefs = loadUserPrefs();
     const eurRate = DATA.DEFAULT_RATES?.EUR || 24.335;
     const plnRate = DATA.DEFAULT_RATES?.PLN || 5.502;
-    const czPetrol = Number(((DATA.FUEL_PRICES.CZ.petrol95 || 1.576) * eurRate).toFixed(2));
+    const hufRate = DATA.DEFAULT_RATES?.HUF || 0.0663;
+    const bamRate = DATA.DEFAULT_RATES?.BAM || (eurRate / 1.95583);
+    const czPetrol = Number(((DATA.FUEL_PRICES.CZ.petrol95 || 1.523) * eurRate).toFixed(2));
     const atPetrol = Number((DATA.FUEL_PRICES.AT.petrol95 || 1.531).toFixed(2));
+    const homeOrigin = prefs.homeOrigin || { name: 'Brno', country: 'CZ', coords: [49.1951, 16.6068] };
     const def = {
       activeTab: 'trasa',
       tipMode: 'pois',
       rulesCountry: 'CZ',
       navIncludeReturn: false,
-      navAvoidCityCenters: true,
+      navAvoidCityCenters: typeof prefs.navAvoidCityCenters === 'boolean' ? prefs.navAvoidCityCenters : true,
       editingStageId: null,
-      tripName: 'Brno → Starigrad-Paklenica (Chorvatsko)',
+      tripName: `${homeOrigin.name} → Starigrad-Paklenica`,
       roundTrip: true,
-      origin: { name: 'Brno', country: 'CZ', coords: [49.1951, 16.6068] },
+      origin: { ...homeOrigin },
       destination: { name: 'Starigrad-Paklenica', country: 'HR', coords: [44.2943, 15.4397] },
       viaPoints: [
         { id: 'via_plitvice', name: 'Plitvická jezera', country: 'HR', coords: [44.8654, 15.5820], poiId: 'poi_plitvice', isExplicitStop: true }
@@ -66,34 +101,38 @@
       countries: ['CZ', 'AT', 'SI', 'HR'],
       countriesManual: false,
       days: 8,
-      people: 2,
-      vehicleProfile: 'car',
-      fuelType: 'petrol95', // 'petrol95' | 'diesel' | 'lpg'
-      tankLiters: 55,
-      consumption: 6.5,
-      avgSpeed: 90,
-      hasTrailer: false,
-      withDog: false,
-      withDrone: false,
+      people: prefs.people || 2,
+      vehicleProfile: prefs.vehicleProfile || 'car',
+      fuelType: prefs.fuelType || 'petrol95',
+      tankLiters: prefs.tankLiters || 55,
+      consumption: prefs.consumption || 6.5,
+      avgSpeed: prefs.avgSpeed || 90,
+      hasTrailer: Boolean(prefs.hasTrailer),
+      withDog: Boolean(prefs.withDog),
+      withDrone: Boolean(prefs.withDrone),
       fuelPriceCZK: czPetrol,
       fuelPriceEUR: atPetrol,
       fuelPricesManual: false,
       fuelCzRatio: 45,
       rateEUR: Number(eurRate.toFixed(2)),
       ratePLN: Number(plnRate.toFixed(2)),
+      rateHUF: Number(hufRate.toFixed(4)),
+      rateBAM: Number(bamRate.toFixed(2)),
       ratesManual: false,
-      hasCzAnnual: false,
-      tunnelsRoundTrip: true,
+      hasCzAnnual: Boolean(prefs.hasCzAnnual),
+      tunnelsRoundTrip: typeof prefs.tunnelsRoundTrip === 'boolean' ? prefs.tunnelsRoundTrip : true,
       selectedTunnels: [],
       customFees: [],
       stages: [],
       perimeterKm: 25,
       poiCategory: 'all',
-      campSort: 'rating',
+      campSort: 'relevance',
+      campScope: 'all', // 'all' | 'dest' | 'route'
       campCountryFilter: 'all',
       campFilters: { rooftopTent: false, largePlots: false, dogFriendly: false },
       selectedCampId: 'camp_paklenica',
       selectedRestaurants: [],
+      checklistDone: prefs.checklistDone || {},
       budget: {
         nights: 7,
         nightsManual: false,
@@ -125,18 +164,21 @@
         origin: { ...def.origin, ...(parsed.origin || {}) },
         destination: { ...def.destination, ...(parsed.destination || {}) },
         campFilters: { ...def.campFilters, ...(parsed.campFilters || {}) },
+        checklistDone: { ...def.checklistDone, ...(parsed.checklistDone || {}) },
         budget: { ...def.budget, ...(parsed.budget || {}) }
       };
-      // Always refresh auto-managed FX & fuel prices from latest defaults unless user manually overrode them
       if (!merged.ratesManual) {
         merged.rateEUR = def.rateEUR;
         merged.ratePLN = def.ratePLN;
+        merged.rateHUF = def.rateHUF;
+        merged.rateBAM = def.rateBAM;
       }
       if (!merged.fuelPricesManual) {
         merged.fuelPriceCZK = def.fuelPriceCZK;
         merged.fuelPriceEUR = def.fuelPriceEUR;
       }
       if (typeof merged.navAvoidCityCenters !== 'boolean') merged.navAvoidCityCenters = true;
+      if (!merged.campScope) merged.campScope = 'all';
       if (!Array.isArray(parsed.stages) || parsed.stages.length === 0) {
         merged.stages = buildStagesFromRoute(merged);
       }
@@ -146,7 +188,10 @@
     }
   }
 
-  function persistCurrentState() { safeStorage.set(STORAGE_CURRENT, JSON.stringify(state)); }
+  function persistCurrentState() {
+    safeStorage.set(STORAGE_CURRENT, JSON.stringify(state));
+    saveUserPrefsFromState(state);
+  }
   function loadSavedTrips() {
     const raw = safeStorage.get(STORAGE_TRIPS);
     if (!raw) return [];
@@ -155,11 +200,42 @@
   function persistSavedTrips() { safeStorage.set(STORAGE_TRIPS, JSON.stringify(savedTrips)); }
 
   // =========================================================================
-  // HELPERS
+  // HELPERS & LOCAL CURRENCY ENGINE
   // =========================================================================
   function fmtNum(v, d = 0) { return (Number(v) || 0).toLocaleString('cs-CZ', { minimumFractionDigits: d, maximumFractionDigits: d }); }
   function fmtCZK(v) { return `${fmtNum(Math.round(v), 0)} Kč`; }
   function fmtEUR(v) { return `${fmtNum(v, 2)} €`; }
+  function fmtCurr(amount, currCode, forceDecimals) {
+    const meta = DATA.CURRENCIES?.[currCode] || DATA.CURRENCIES.EUR;
+    const dec = typeof forceDecimals === 'number' ? forceDecimals : meta.decimals;
+    const val = dec === 0 ? Math.round(Number(amount) || 0) : (Number(amount) || 0);
+    return `${fmtNum(val, dec)} ${meta.symbol}`;
+  }
+  function getCountryCurrency(countryCode) {
+    return DATA.COUNTRIES?.[countryCode]?.currency || 'EUR';
+  }
+  function getDestCurrency() {
+    const destCc = state.destination?.country || state.countries[state.countries.length - 1] || 'CZ';
+    return getCountryCurrency(destCc);
+  }
+  function currRateToCzk(currCode, rates) {
+    if (currCode === 'CZK') return 1;
+    if (currCode === 'PLN') return rates.PLN;
+    if (currCode === 'HUF') return rates.HUF;
+    if (currCode === 'BAM') return rates.BAM;
+    return rates.EUR;
+  }
+  function czkToCurr(czk, currCode, rates) {
+    return czk / Math.max(0.0001, currRateToCzk(currCode, rates));
+  }
+  function getApplicableTunnels() {
+    const set = new Set(state.countries);
+    return DATA.ALPINE_TUNNELS.filter(t => {
+      const reqOk = !t.requiredCountries || t.requiredCountries.every(c => set.has(c));
+      const anyOk = !t.anyOfCountries || t.anyOfCountries.some(c => set.has(c));
+      return reqOk && anyOk;
+    });
+  }
   function fmtTime(hFloat) {
     const mins = Math.round((Number(hFloat) || 0) * 60);
     const h = Math.floor(mins / 60), m = mins % 60;
@@ -457,13 +533,16 @@
       .then(r => (r.ok ? r.json() : null))
       .catch(() => null);
 
-    const ecbPromise = fetch('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=CZK,PLN')
+    const ecbPromise = fetch('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=CZK,PLN,HUF')
       .then(r => (r.ok ? r.json() : null))
       .then(d => {
         if (d && d.rates && d.rates.CZK && d.rates.PLN) {
+          const eur = Number(d.rates.CZK);
           return {
-            EUR: Number(d.rates.CZK),
-            PLN: Number(d.rates.CZK) / Number(d.rates.PLN),
+            EUR: eur,
+            PLN: eur / Number(d.rates.PLN),
+            HUF: d.rates.HUF ? eur / Number(d.rates.HUF) : (DATA.DEFAULT_RATES?.HUF || 0.0663),
+            BAM: eur / 1.95583,
             date: d.date,
             source: 'ECB (živý kurz)'
           };
@@ -475,9 +554,12 @@
           .then(r => (r.ok ? r.json() : null))
           .then(d => {
             if (d && d.rates && d.rates.CZK && d.rates.PLN) {
+              const eur = Number(d.rates.CZK);
               return {
-                EUR: Number(d.rates.CZK),
-                PLN: Number(d.rates.CZK) / Number(d.rates.PLN),
+                EUR: eur,
+                PLN: eur / Number(d.rates.PLN),
+                HUF: d.rates.HUF ? eur / Number(d.rates.HUF) : (DATA.DEFAULT_RATES?.HUF || 0.0663),
+                BAM: eur / 1.95583,
                 date: new Date().toISOString().slice(0, 10),
                 source: 'FX API (živý kurz)'
               };
@@ -508,6 +590,8 @@
         if (!state.ratesManual) {
           state.rateEUR = Number(bestRates.EUR.toFixed(2));
           state.ratePLN = Number(bestRates.PLN.toFixed(2));
+          if (bestRates.HUF > 0.03 && bestRates.HUF < 0.15) state.rateHUF = Number(bestRates.HUF.toFixed(4));
+          state.rateBAM = Number((bestRates.BAM || bestRates.EUR / 1.95583).toFixed(2));
         }
         liveMeta.ratesDate = bestRates.date || liveMeta.ratesDate;
         liveMeta.ratesSource = bestRates.source || liveMeta.ratesSource;
@@ -527,7 +611,16 @@
     });
   }
 
+  let lastOsmDestKey = '';
+
   function syncRouteAndRebuild(keepManualCountries = false) {
+    const destKey = `${state.destination?.name || ''}_${state.destination?.country || ''}`;
+    if (lastOsmDestKey && lastOsmDestKey !== destKey && osmCamps.length) {
+      osmCamps = [];
+      const stEl = document.getElementById('osm-camps-status');
+      if (stEl) stEl.textContent = 'Kromě ověřených kempů lze dohledat živé kempy z OpenStreetMap přímo u vašeho cíle a v polovině trasy.';
+    }
+    lastOsmDestKey = destKey;
     if (!keepManualCountries) {
       state.countries = inferCountriesForRoute(state);
       state.countriesManual = false;
@@ -843,7 +936,7 @@
     const rate = m.rates.EUR;
     const cons = Math.max(1, Number(state.consumption) || 6.5);
     const tank = Math.max(20, Number(state.tankLiters) || 55);
-    const safeRangeKm = Math.round(((tank * 0.82) / cons) * 100); // 82 % nádrže (rezerva)
+    const safeRangeKm = Math.round(((tank * 0.82) / cons) * 100);
     const fullRangeKm = Math.round((tank / cons) * 100);
 
     const rows = state.countries.map(code => {
@@ -851,9 +944,13 @@
       const eur = fp[fType];
       const czk = eur * rate;
       const hwCzk = (eur + fp.highwayExtra) * rate;
+      const curr = getCountryCurrency(code);
+      const localPrice = czkToCurr(czk, curr, m.rates);
       return {
         code,
         name: DATA.COUNTRIES[code].name,
+        curr,
+        localPrice,
         eur,
         czk,
         highwayExtraCzk: fp.highwayExtra * rate,
@@ -880,11 +977,13 @@
     if (startRow.code === cheapest.code || startRow.czk <= bestForeign.czk + 1.5) {
       steps.push(`<strong>1. Před odjezdem / u hranic (${startRow.name}):</strong> Natankujte plnou nádrž (${tank} l za cca <strong>${fmtNum(startRow.czk, 2)} Kč/l</strong>) – dojedete bezpečně cca <strong>${fmtNum(safeRangeKm)} km</strong>.`);
     } else {
-      steps.push(`<strong>1. Výjezd (${startRow.name}):</strong> Stačí dojet do nejlevnější země <strong>${cheapest.name}</strong> (${fmtNum(cheapest.czk, 2)} Kč/l) a tam vzít plnou nádrž.`);
+      const chLocal = cheapest.curr === 'CZK' ? '' : ` (${fmtCurr(cheapest.localPrice, cheapest.curr)}/l)`;
+      steps.push(`<strong>1. Výjezd (${startRow.name}):</strong> Stačí dojet do nejlevnější země <strong>${cheapest.name}</strong> (<strong>${fmtNum(cheapest.czk, 2)} Kč/l</strong>${chLocal}) a tam vzít plnou nádrž.`);
     }
 
     if (refuelsNeeded >= 1 && foreignOnly.length > 0) {
-      steps.push(`<strong>2. Dotankování na cestě (po ~${fmtNum(safeRangeKm)} km):</strong> Nejlevněji v zahraničí natankujete v zemi <strong>${bestForeign.name}</strong> za cca <strong>${fmtNum(bestForeign.czk, 2)} Kč/l</strong> (${fmtEUR(bestForeign.eur)}/l) – celkem vás čeká přibližně <strong>${refuelsNeeded}× dotankování</strong>.`);
+      const bfLocal = bestForeign.curr === 'CZK' ? '' : ` (${fmtCurr(bestForeign.localPrice, bestForeign.curr)}/l)`;
+      steps.push(`<strong>2. Dotankování na cestě (po ~${fmtNum(safeRangeKm)} km):</strong> Nejlevněji v zahraničí natankujete v zemi <strong>${bestForeign.name}</strong> za cca <strong>${fmtNum(bestForeign.czk, 2)} Kč/l</strong>${bfLocal} – celkem cca <strong>${refuelsNeeded}× dotankování</strong>.`);
     } else if (refuelsNeeded === 0) {
       steps.push(`<strong>2. Celá cesta na jednu nádrž:</strong> Váš odhadovaný bezpečný dojezd (${fmtNum(safeRangeKm)} km) pokryje celou trasu (${fmtNum(totalKm)} km).`);
     }
@@ -900,10 +999,15 @@
   // CORE METRICS ENGINE
   // =========================================================================
   function computeMetrics() {
+    const eurR = Math.max(1, Number(state.rateEUR) || DATA.DEFAULT_RATES.EUR || 24.34);
     const rates = {
-      EUR: Math.max(1, Number(state.rateEUR) || 25.2),
-      PLN: Math.max(0.5, Number(state.ratePLN) || 5.9)
+      CZK: 1,
+      EUR: eurR,
+      PLN: Math.max(0.5, Number(state.ratePLN) || DATA.DEFAULT_RATES.PLN || 5.50),
+      HUF: Math.max(0.01, Number(state.rateHUF) || DATA.DEFAULT_RATES.HUF || 0.0663),
+      BAM: Math.max(1, Number(state.rateBAM) || (eurR / 1.95583))
     };
+    const destCurrency = getDestCurrency();
     const days = Math.max(1, Number(state.days) || 1);
     const people = Math.max(1, Number(state.people) || 1);
     const cons = Math.max(0.1, Number(state.consumption) || 6.5);
@@ -926,21 +1030,32 @@
     const litersCz = totalLiters * czShare, litersAbroad = totalLiters * abroadShare;
     const fuelCostCZK = litersCz * priceCz + litersAbroad * priceAbroadCzk, fuelCostEUR = fuelCostCZK / rates.EUR;
 
+    const tollOpts = {
+      hasCzAnnual: state.hasCzAnnual,
+      destCoords: state.destination?.coords || null,
+      roundTrip: state.roundTrip
+    };
     const countryTolls = state.countries.map(code => ({
       code,
       name: DATA.COUNTRIES[code].name,
-      ...DATA.COUNTRIES[code].calcToll(days, state.hasTrailer, rates, { hasCzAnnual: state.hasCzAnnual })
+      currency: getCountryCurrency(code),
+      ...DATA.COUNTRIES[code].calcToll(days, state.hasTrailer, rates, tollOpts)
     }));
 
     const mult = state.tunnelsRoundTrip ? 2 : 1;
-    const tunnelTolls = DATA.ALPINE_TUNNELS.filter(t => state.selectedTunnels.includes(t.id)).map(t => {
-      const unitEur = t.oneWayEur + (state.hasTrailer ? t.trailerExtraOneWay : 0), totalEur = unitEur * mult;
-      return { ...t, unitEur, totalEur, totalCzk: totalEur * rates.EUR };
+    const applicableTunnels = getApplicableTunnels();
+    const tunnelTolls = applicableTunnels.filter(t => state.selectedTunnels.includes(t.id)).map(t => {
+      const curr = t.currency || 'EUR';
+      const baseOneWay = typeof t.oneWayAmount === 'number' ? t.oneWayAmount : (t.oneWayEur || 0);
+      const unitLocal = baseOneWay + (state.hasTrailer ? (t.trailerExtraOneWay || 0) : 0);
+      const totalLocal = unitLocal * mult;
+      const totalCzk = totalLocal * currRateToCzk(curr, rates);
+      return { ...t, currency: curr, unitLocal, totalLocal, totalCzk, totalEur: totalCzk / rates.EUR };
     });
 
     const customFeeItems = state.customFees.map(f => {
       const raw = Math.max(0, Number(f.amount) || 0) * (f.roundTrip ? 2 : 1);
-      const czk = f.currency === 'EUR' ? raw * rates.EUR : f.currency === 'PLN' ? raw * rates.PLN : raw;
+      const czk = raw * currRateToCzk(f.currency || 'EUR', rates);
       return { ...f, totalRaw: raw, totalCzk: czk, totalEur: czk / rates.EUR };
     });
 
@@ -948,6 +1063,7 @@
       tunnelTolls.reduce((s, x) => s + x.totalCzk, 0) +
       customFeeItems.reduce((s, x) => s + x.totalCzk, 0);
     const tollsTotalEur = tollsTotalCzk / rates.EUR;
+    const tollsTotalDest = czkToCurr(tollsTotalCzk, destCurrency, rates);
 
     const accomEur = Math.max(0, Number(state.budget.nights) || 0) * Math.max(0, Number(state.budget.nightPriceEur) || 0);
     const accomCzk = accomEur * rates.EUR;
@@ -958,10 +1074,15 @@
     const grandTotalCzk = subtotalCzk + reserveCzk, grandTotalEur = grandTotalCzk / rates.EUR;
 
     return {
-      rates, days, people, stageDetails, totalKm, totalHours, totalLiters, litersCz, litersAbroad,
-      fuelCostCZK, fuelCostEUR, countryTolls, tunnelTolls, customFeeItems, tollsTotalCzk, tollsTotalEur,
+      rates, destCurrency, days, people, stageDetails, totalKm, totalHours, totalLiters, litersCz, litersAbroad,
+      fuelCostCZK, fuelCostEUR, countryTolls, applicableTunnels, tunnelTolls, customFeeItems,
+      tollsTotalCzk, tollsTotalEur, tollsTotalDest,
       accomCzk, accomEur, foodCzk, foodEur, activitiesCzk, activitiesEur, reserveCzk, reserveEur,
-      grandTotalCzk, grandTotalEur, perPersonCzk: grandTotalCzk / people, perPersonEur: grandTotalEur / people
+      grandTotalCzk, grandTotalEur,
+      grandTotalDest: czkToCurr(grandTotalCzk, destCurrency, rates),
+      perPersonCzk: grandTotalCzk / people,
+      perPersonEur: grandTotalEur / people,
+      perPersonDest: czkToCurr(grandTotalCzk / people, destCurrency, rates)
     };
   }
 
@@ -990,7 +1111,9 @@
     document.getElementById('tel-total').textContent = fmtCZK(m.grandTotalCzk);
     document.getElementById('tel-pp').textContent = `(${fmtNum(Math.round(m.perPersonCzk))} Kč/os.)`;
     document.getElementById('badge-stages').textContent = String(state.stages.length);
-    document.getElementById('badge-tolls').textContent = `${Math.round(m.tollsTotalEur)} €`;
+    document.getElementById('badge-tolls').textContent = m.destCurrency === 'CZK'
+      ? fmtCZK(m.tollsTotalCzk)
+      : (m.tollsTotalCzk === 0 ? '0 Kč' : fmtCurr(m.tollsTotalDest, m.destCurrency, 0));
     document.getElementById('badge-rules').textContent = String(state.countries.length);
   }
 
@@ -1016,7 +1139,6 @@
       `;
     }).join('');
 
-    // Attach autocomplete to every via input
     state.viaPoints.forEach(v => {
       const inp = document.getElementById(`via-inp-${v.id}`);
       const dd = document.getElementById(`ac-via-${v.id}`);
@@ -1057,13 +1179,19 @@
     });
 
     document.getElementById('fuel-advisor-sub').textContent = `${fuelNames[state.fuelType]} · nádrž ${advice.tank} l · bezpečný dojezd cca ${fmtNum(advice.safeRangeKm)} km (max. ${fmtNum(advice.fullRangeKm)} km).`;
+    const destCurr = m.destCurrency;
+    const rateSummary = destCurr === 'PLN'
+      ? `${fmtNum(m.rates.PLN, 2)} Kč/zł · ${fmtNum(m.rates.EUR, 2)} Kč/€`
+      : destCurr === 'HUF'
+        ? `${fmtNum(m.rates.HUF * 100, 2)} Kč/100 Ft · ${fmtNum(m.rates.EUR, 2)} Kč/€`
+        : `${fmtNum(m.rates.EUR, 2)} Kč/€`;
     const metaEl = document.getElementById('fuel-live-meta');
     if (metaEl) {
-      metaEl.innerHTML = `${liveMeta.liveFetched ? '✓ Živá data' : 'Aktuální data'}: kurzy <strong class="mono">${fmtNum(m.rates.EUR, 2)} Kč/€</strong> (${escapeHtml(liveMeta.ratesSource)}, ${escapeHtml(formatIsoDateCs(liveMeta.ratesDate))}) · PHM ${escapeHtml(formatIsoDateCs(liveMeta.fuelDate))}.`;
+      metaEl.innerHTML = `${liveMeta.liveFetched ? '✓ Živá data' : 'Aktuální data'}: kurzy <strong class="mono">${rateSummary}</strong> (${escapeHtml(liveMeta.ratesSource)}, ${escapeHtml(formatIsoDateCs(liveMeta.ratesDate))}) · PHM ${escapeHtml(formatIsoDateCs(liveMeta.fuelDate))}.`;
     }
     const advStatusEl = document.getElementById('live-rates-status');
     if (advStatusEl) {
-      advStatusEl.innerHTML = `${state.ratesManual || state.fuelPricesManual ? 'Částečně ručně upraveno' : '✓ Automaticky aktualizováno'} · <span class="mono">${fmtNum(m.rates.EUR, 2)} Kč/€ · ${fmtNum(m.rates.PLN, 2)} Kč/PLN</span> (${escapeHtml(liveMeta.ratesSource)}, ${escapeHtml(formatIsoDateCs(liveMeta.ratesDate))})`;
+      advStatusEl.innerHTML = `${state.ratesManual || state.fuelPricesManual ? 'Částečně ručně upraveno' : '✓ Automaticky aktualizováno'} · <span class="mono">${fmtNum(m.rates.EUR, 2)} Kč/€ · ${fmtNum(m.rates.PLN, 2)} Kč/zł · ${fmtNum(m.rates.HUF * 100, 2)} Kč/100 Ft</span> (${escapeHtml(liveMeta.ratesSource)})`;
     }
 
     document.getElementById('refuel-plan-box').innerHTML = advice.steps.map(s => `
@@ -1078,6 +1206,7 @@
       const isBest = r.code === advice.cheapest.code;
       const isExp = advice.rows.length > 1 && r.code === advice.priciest.code && (r.czk - advice.cheapest.czk >= 1.5);
       const pct = Math.min(100, Math.max(25, (r.czk / maxCzk) * 100));
+      const localSub = r.curr === 'CZK' ? '' : ` <span class="hint">(${fmtCurr(r.localPrice, r.curr)}/l)</span>`;
       return `
         <div class="fuel-price-row ${isBest ? 'best' : isExp ? 'expensive' : ''}">
           <div class="fuel-row-top">
@@ -1088,8 +1217,7 @@
               ${isExp ? '<span class="tag tag-terra">DRAHÉ – NETANKOVAT</span>' : ''}
             </div>
             <div class="mono" style="text-align:right;">
-              <strong style="font-size:0.96rem;">${fmtNum(r.czk, 2)} Kč/l</strong>
-              <span class="hint"> (${fmtEUR(r.eur)}/l)</span>
+              <strong style="font-size:0.96rem;">${fmtNum(r.czk, 2)} Kč/l</strong>${localSub}
             </div>
           </div>
           <div class="fuel-bar-track"><div class="fuel-bar-fill" style="width:${pct.toFixed(1)}%;"></div></div>
@@ -1249,52 +1377,87 @@
 
   function renderTab2Myto(m) {
     document.getElementById('tolls-total-czk').textContent = fmtCZK(m.tollsTotalCzk);
-    document.getElementById('tolls-total-eur').textContent = `${fmtEUR(m.tollsTotalEur)} · automaticky pro ${m.days} ${m.days === 1 ? 'den' : m.days <= 4 ? 'dny' : 'dní'}`;
+    const daysWord = m.days === 1 ? 'den' : m.days <= 4 ? 'dny' : 'dní';
+    const destSub = m.destCurrency === 'CZK'
+      ? `automaticky pro ${m.days} ${daysWord}`
+      : `${fmtCurr(m.tollsTotalDest, m.destCurrency)} · automaticky pro ${m.days} ${daysWord}`;
+    document.getElementById('tolls-total-eur').textContent = destSub;
     document.getElementById('tolls-trailer-pill').innerHTML = state.hasTrailer
       ? '<span class="tag tag-terra" style="background:#FFF;border-color:#FFF;">Aktivní sazby: přívěs / >3,5 t</span>'
       : '<span class="tag" style="background:rgba(255,255,255,0.16);color:#FFF;border-color:rgba(255,255,255,0.3);">Běžný vůz do 3,5 t</span>';
 
-    document.getElementById('tolls-country-list').innerHTML = m.countryTolls.map(item => `
-      <div class="toll-card-row">
-        <div class="toll-card-left">
-          <span class="country-badge">${item.code}</span>
-          <div>
-            <div style="font-weight:700;font-size:0.94rem;">${escapeHtml(item.name)} – ${escapeHtml(item.label)}</div>
-            <div class="hint" style="margin-top:2px;">${escapeHtml(item.detail)}</div>
-            ${item.surchargeNote ? `<div style="margin-top:5px;"><span class="tag tag-terra">Přívěs / >3,5 t</span> <span style="font-size:0.78rem;color:var(--accent-terra-hover);">${escapeHtml(item.surchargeNote)}</span></div>` : ''}
-            ${item.code === 'CZ' ? `<label style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:0.78rem;color:var(--text-secondary);cursor:pointer;"><input type="checkbox" id="chk-cz-annual" ${state.hasCzAnnual ? 'checked' : ''} style="width:15px;height:15px;accent-color:var(--accent-forest);" />Mám už roční CZ známku (0 Kč)</label>` : ''}
+    document.getElementById('tolls-country-list').innerHTML = m.countryTolls.map(item => {
+      const localCurr = item.currency || getCountryCurrency(item.code);
+      const localAmt = typeof item.amountLocal === 'number' ? item.amountLocal : czkToCurr(item.amountCZK, localCurr, m.rates);
+      const subLine = localCurr === 'CZK'
+        ? (item.amountCZK === 0 ? 'Zdarma' : 'Česká koruna')
+        : (localAmt === 0 ? `0 ${DATA.CURRENCIES[localCurr].symbol} (Zdarma)` : fmtCurr(localAmt, localCurr));
+      return `
+        <div class="toll-card-row">
+          <div class="toll-card-left">
+            <span class="country-badge">${item.code}</span>
+            <div>
+              <div style="font-weight:700;font-size:0.94rem;">${escapeHtml(item.name)} – ${escapeHtml(item.label)}</div>
+              <div class="hint" style="margin-top:2px;">${escapeHtml(item.detail)}</div>
+              ${item.surchargeNote ? `<div style="margin-top:5px;"><span class="tag tag-terra">Přívěs / >3,5 t</span> <span style="font-size:0.78rem;color:var(--accent-terra-hover);">${escapeHtml(item.surchargeNote)}</span></div>` : ''}
+              ${item.code === 'CZ' ? `<label style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:0.78rem;color:var(--text-secondary);cursor:pointer;"><input type="checkbox" id="chk-cz-annual" ${state.hasCzAnnual ? 'checked' : ''} style="width:15px;height:15px;accent-color:var(--accent-forest);" />Mám už roční CZ známku (0 Kč)</label>` : ''}
+            </div>
+          </div>
+          <div class="toll-card-price">
+            <div style="font-weight:700;font-size:0.95rem;">${fmtCZK(item.amountCZK)}</div>
+            <div class="hint">${escapeHtml(subLine)}</div>
           </div>
         </div>
-        <div class="toll-card-price">
-          <div style="font-weight:700;font-size:0.95rem;">${fmtCZK(item.amountCZK)}</div>
-          <div class="hint">${fmtEUR(item.amountEUR)}</div>
-        </div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
 
     const czChk = document.getElementById('chk-cz-annual');
     if (czChk) czChk.addEventListener('change', e => { state.hasCzAnnual = e.target.checked; updateAll(); });
 
+    // Route-filtered tunnels / ferries / private motorway sections ONLY!
+    const applicable = m.applicableTunnels || [];
+    const rtWrap = document.getElementById('tunnels-rt-wrap');
+    if (rtWrap) rtWrap.style.display = applicable.length ? 'inline-flex' : 'none';
+    const tTitle = document.getElementById('tunnels-card-title');
+    if (tTitle) {
+      tTitle.textContent = state.countries.includes('PL') && !state.countries.includes('AT') && !state.countries.includes('HR')
+        ? 'Placené úseky v Polsku (volitelné) & vlastní poplatky'
+        : 'Úsekové poplatky, tunely a trajekty na vaší trase';
+    }
     document.getElementById('chk-tunnels-rt').checked = state.tunnelsRoundTrip;
     const mult = state.tunnelsRoundTrip ? 2 : 1;
-    document.getElementById('tunnels-list').innerHTML = DATA.ALPINE_TUNNELS.map(t => {
-      const active = state.selectedTunnels.includes(t.id), unit = t.oneWayEur + (state.hasTrailer ? t.trailerExtraOneWay : 0);
-      return `
-        <label class="tunnel-item ${active ? 'active' : ''}">
-          <div style="display:flex;align-items:flex-start;gap:10px;">
-            <input type="checkbox" data-tunnel-id="${t.id}" ${active ? 'checked' : ''} style="margin-top:3px;width:16px;height:16px;accent-color:var(--accent-forest);" />
-            <div>
-              <div style="font-weight:600;font-size:0.88rem;">${escapeHtml(t.name)}${state.hasTrailer && t.trailerExtraOneWay > 0 ? ` <span class="tag tag-terra">+${fmtEUR(t.trailerExtraOneWay)} souprava</span>` : ''}</div>
-              <div class="hint">${escapeHtml(t.desc)}</div>
-            </div>
-          </div>
-          <div class="toll-card-price">
-            <div style="font-weight:700;">${fmtEUR(unit * mult)}</div>
-            <div class="hint">${mult === 2 ? `2× ${fmtEUR(unit)}` : '1 cesta'}</div>
-          </div>
-        </label>
-      `;
-    }).join('');
+    document.getElementById('tunnels-list').innerHTML = !applicable.length
+      ? '<div class="hint" style="padding:8px 0;">Na vaší aktuální trase nejsou žádné zvláštní placené alpské tunely, trajekty ani koncesní úseky.</div>'
+      : applicable.map(t => {
+          const active = state.selectedTunnels.includes(t.id);
+          const curr = t.currency || 'EUR';
+          const baseOneWay = typeof t.oneWayAmount === 'number' ? t.oneWayAmount : (t.oneWayEur || 0);
+          const unit = baseOneWay + (state.hasTrailer ? (t.trailerExtraOneWay || 0) : 0);
+          const totalLocal = unit * mult;
+          const totalCzk = totalLocal * currRateToCzk(curr, m.rates);
+          return `
+            <label class="tunnel-item ${active ? 'active' : ''}">
+              <div style="display:flex;align-items:flex-start;gap:10px;">
+                <input type="checkbox" data-tunnel-id="${t.id}" ${active ? 'checked' : ''} style="margin-top:3px;width:16px;height:16px;accent-color:var(--accent-forest);" />
+                <div>
+                  <div style="font-weight:600;font-size:0.88rem;">${escapeHtml(t.name)}${state.hasTrailer && t.trailerExtraOneWay > 0 ? ` <span class="tag tag-terra">+${fmtCurr(t.trailerExtraOneWay, curr)} souprava</span>` : ''}</div>
+                  <div class="hint">${escapeHtml(t.desc)}</div>
+                </div>
+              </div>
+              <div class="toll-card-price">
+                <div style="font-weight:700;">${fmtCurr(totalLocal, curr)}</div>
+                <div class="hint">${fmtCZK(totalCzk)}${mult === 2 ? ' (2×)' : ''}</div>
+              </div>
+            </label>
+          `;
+        }).join('');
+
+    // Auto-select destination currency in custom fee dropdown if user hasn't typed an amount
+    const feeCurrSel = document.getElementById('fee-currency');
+    const feeAmtInp = document.getElementById('fee-amount');
+    if (feeCurrSel && feeAmtInp && !feeAmtInp.value && document.activeElement !== feeCurrSel) {
+      if ([...feeCurrSel.options].some(o => o.value === m.destCurrency)) feeCurrSel.value = m.destCurrency;
+    }
 
     document.getElementById('custom-fees-list').innerHTML = !m.customFeeItems.length
       ? '<div class="hint">Zatím žádné vlastní poplatky.</div>'
@@ -1302,7 +1465,7 @@
           <div class="toll-card-row" style="align-items:center;padding:9px 12px;">
             <div><strong>${escapeHtml(f.name)}</strong> ${f.roundTrip ? '<span class="tag tag-forest">2×</span>' : ''}</div>
             <div style="display:flex;align-items:center;gap:10px;">
-              <span class="mono" style="font-weight:700;">${fmtNum(f.totalRaw, f.currency === 'CZK' ? 0 : 2)} ${f.currency} (${fmtCZK(f.totalCzk)})</span>
+              <span class="mono" style="font-weight:700;">${fmtCurr(f.totalRaw, f.currency || 'EUR')}${f.currency !== 'CZK' ? ` (${fmtCZK(f.totalCzk)})` : ''}</span>
               <button type="button" class="btn btn-xs btn-danger-ghost" data-remove-fee="${f.id}">×</button>
             </div>
           </div>
@@ -1410,12 +1573,148 @@
         }).join('');
   }
 
+  function pointToSegmentKm(pt, a, b) {
+    if (!pt || !a || !b) return Infinity;
+    const cosLat = Math.cos(((a[0] + b[0]) * 0.5 * Math.PI) / 180);
+    const ax = a[1] * cosLat, ay = a[0];
+    const bx = b[1] * cosLat, by = b[0];
+    const px = pt[1] * cosLat, py = pt[0];
+    const dx = bx - ax, dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    let t = lenSq > 0 ? ((px - ax) * dx + (py - ay) * dy) / lenSq : 0;
+    t = Math.max(0, Math.min(1, t));
+    const proj = [ay + t * dy, (ax + t * dx) / Math.max(0.01, cosLat)];
+    return airDistanceKm(pt, proj);
+  }
+
+  function getCampRouteMetrics(camp) {
+    const destCoords = state.destination?.coords || null;
+    const origCoords = state.origin?.coords || null;
+    const destKm = (camp.coords && destCoords) ? airDistanceKm(camp.coords, destCoords) : Infinity;
+    const routePts = [
+      origCoords,
+      ...(state.viaPoints || []).map(v => getEffectiveViaCoords(v).coords).filter(Boolean),
+      destCoords
+    ].filter(Boolean);
+    let routeKm = destKm;
+    if (camp.coords && routePts.length >= 2) {
+      routeKm = Infinity;
+      for (let i = 0; i < routePts.length - 1; i++) {
+        const d = pointToSegmentKm(camp.coords, routePts[i], routePts[i + 1]);
+        if (d < routeKm) routeKm = d;
+      }
+    }
+    const isAtDest = destKm <= 85;
+    const isOnRoute = !isAtDest && routeKm <= 75;
+    return { destKm, routeKm, isAtDest, isOnRoute };
+  }
+
+  function getAllCamps() {
+    return [...DATA.CAMPS, ...osmCamps];
+  }
+
+  function fetchOsmCampsOnline() {
+    const btn = document.getElementById('btn-find-osm-camps');
+    const statusEl = document.getElementById('osm-camps-status');
+    const dest = state.destination?.coords;
+    const orig = state.origin?.coords;
+    if (!dest) {
+      showToast('Zadejte nejdříve cíl cesty „Kam“ s GPS polohou.');
+      return;
+    }
+    if (typeof fetch !== 'function') return;
+
+    if (btn) { btn.disabled = true; btn.textContent = 'Hledám kempy (OSM)…'; }
+    if (statusEl) statusEl.textContent = 'Načítám reálné kempy z OpenStreetMap u cíle a na trase…';
+
+    const queries = [
+      `nwr["tourism"~"camp_site|caravan_site"]["name"](around:25000,${dest[0].toFixed(4)},${dest[1].toFixed(4)});`
+    ];
+    if (orig && airDistanceKm(orig, dest) >= 320) {
+      const midLat = (orig[0] + dest[0]) / 2;
+      const midLon = (orig[1] + dest[1]) / 2;
+      queries.push(`nwr["tourism"~"camp_site|caravan_site"]["name"](around:28000,${midLat.toFixed(4)},${midLon.toFixed(4)});`);
+    }
+    const qBody = `[out:json][timeout:14];(${queries.join('')});out center 40;`;
+    const endpoints = [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter'
+    ];
+
+    const tryFetch = idx => {
+      if (idx >= endpoints.length) return Promise.reject(new Error('OSM unavailable'));
+      return fetch(endpoints[idx], {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: `data=${encodeURIComponent(qBody)}`
+      }).then(r => (r.ok ? r.json() : tryFetch(idx + 1))).catch(() => tryFetch(idx + 1));
+    };
+
+    const defaultPriceByCountry = { CZ: 25, PL: 27, SK: 28, HU: 32, BA: 20, ME: 20, AT: 44, SI: 40, HR: 42, IT: 52, DE: 44 };
+
+    tryFetch(0)
+      .then(json => {
+        const els = Array.isArray(json?.elements) ? json.elements : [];
+        const added = [];
+        for (const el of els) {
+          const lat = el.lat ?? el.center?.lat;
+          const lon = el.lon ?? el.center?.lon;
+          const name = el.tags?.name;
+          if (!lat || !lon || !name) continue;
+          const coords = [lat, lon];
+          const nearKnown = DATA.CAMPS.some(c => c.coords && airDistanceKm(c.coords, coords) < 1.5);
+          const dupAdded = added.some(c => airDistanceKm(c.coords, coords) < 1.0 || normalizeStr(c.name) === normalizeStr(name));
+          if (nearKnown || dupAdded) continue;
+          const nearest = findNearestPlace(lat, lon);
+          const cc = nearest?.country || state.destination.country || 'HR';
+          const town = el.tags?.['addr:city'] || el.tags?.['addr:place'] || nearest?.name || '';
+          const dogsNo = el.tags?.dog === 'no';
+          added.push({
+            id: `osm_camp_${el.id}`,
+            name,
+            country: cc,
+            region: town ? `${town} (OpenStreetMap)` : 'OpenStreetMap',
+            coords,
+            rating: 4.5,
+            priceEur: defaultPriceByCountry[cc] || 35,
+            rooftopTent: true,
+            largePlots: el.tags?.caravans !== 'no',
+            dogFriendly: !dogsNo,
+            isOsm: true,
+            desc: [
+              el.tags?.tourism === 'caravan_site' ? 'Karavanové stání / stellplatz (OSM).' : 'Kemp z map OpenStreetMap.',
+              el.tags?.website ? 'Má vlastní web.' : '',
+              el.tags?.power_supply === 'yes' ? 'El. přípojka uvedena.' : ''
+            ].filter(Boolean).join(' ')
+          });
+          if (added.length >= 16) break;
+        }
+        osmCamps = added;
+        if (btn) { btn.disabled = false; btn.textContent = '🔍 Najít další kempy u cíle a po trase (OSM)'; }
+        if (statusEl) {
+          statusEl.textContent = added.length
+            ? `✓ Načteno ${added.length} dalších reálných kempů z OpenStreetMap u cíle a po trase.`
+            : 'V okolí cíle nebyly v OpenStreetMap nalezeny další nové kempy mimo náš výběr.';
+        }
+        renderTab4Kempy();
+        if (added.length) showToast(`✓ Nalezeno ${added.length} kempů v okolí cíle a po trase!`);
+      })
+      .catch(() => {
+        if (btn) { btn.disabled = false; btn.textContent = '🔍 Najít další kempy u cíle a po trase (OSM)'; }
+        if (statusEl) statusEl.textContent = 'Živé vyhledávání OSM je momentálně nedostupné (nebo jste offline) – zobrazeny vestavěné kempy.';
+        showToast('OSM server neodpověděl – zobrazeny vestavěné kempy.');
+      });
+  }
+
   function renderTab4Kempy() {
-    const dogEff = state.withDog || state.campFilters.dogFriendly, destCode = state.countries[state.countries.length - 1];
+    const m = computeMetrics();
+    const dogEff = state.withDog || state.campFilters.dogFriendly;
+    const destCode = state.destination?.country || state.countries[state.countries.length - 1];
     if (state.campCountryFilter !== 'all' && !state.countries.includes(state.campCountryFilter)) state.campCountryFilter = 'all';
 
+    document.querySelectorAll('[data-camp-scope]').forEach(b => b.classList.toggle('active', b.dataset.campScope === (state.campScope || 'all')));
     document.getElementById('camp-country-pills').innerHTML = `<button type="button" class="pill-btn ${state.campCountryFilter === 'all' ? 'active' : ''}" data-camp-country="all">Vše v trase</button>${state.countries.map(c => `<button type="button" class="pill-btn ${state.campCountryFilter === c ? 'active' : ''}" data-camp-country="${c}"><span class="mono">${c}</span> ${DATA.COUNTRIES[c].name}${c === destCode && state.countries.length > 1 ? ' (cíl)' : ''}</button>`).join('')}`;
-    document.getElementById('camp-sort-select').value = state.campSort;
+    document.getElementById('camp-sort-select').value = state.campSort || 'relevance';
     document.getElementById('flt-rooftop').classList.toggle('active', state.campFilters.rooftopTent);
     document.getElementById('flt-caravan').classList.toggle('active', state.campFilters.largePlots);
 
@@ -1424,11 +1723,15 @@
     dogBtn.classList.toggle('auto-active', state.withDog);
     dogBtn.textContent = state.withDog ? 'Pes povolen (auto)' : 'Pes povolen';
 
-    const selCamp = DATA.CAMPS.find(c => c.id === state.selectedCampId), selStrip = document.getElementById('selected-camp-strip');
+    const allCamps = getAllCamps();
+    const selCamp = allCamps.find(c => c.id === state.selectedCampId), selStrip = document.getElementById('selected-camp-strip');
     if (selCamp) {
+      const cCurr = getCountryCurrency(selCamp.country);
+      const cCzk = selCamp.priceEur * m.rates.EUR;
+      const cPriceTxt = cCurr === 'CZK' ? fmtCZK(cCzk) : `${fmtCurr(czkToCurr(cCzk, cCurr, m.rates), cCurr)} (${fmtCZK(cCzk)})`;
       selStrip.style.display = 'flex';
       selStrip.innerHTML = `
-        <div><strong>Vybráno v rozpočtu:</strong> ${escapeHtml(selCamp.name)} (${selCamp.country}) · <span class="mono"><strong>${fmtEUR(selCamp.priceEur)}/noc</strong></span></div>
+        <div><strong>Vybráno v rozpočtu:</strong> ${escapeHtml(selCamp.name)} (${selCamp.country}) · <span class="mono"><strong>${cPriceTxt}/noc</strong></span></div>
         <div style="display:flex;gap:6px;">
           <button type="button" class="btn btn-xs btn-forest-soft" id="btn-camp-as-dest">Nastavit jako cíl „Kam“</button>
           <button type="button" class="btn btn-xs" id="btn-clear-camp">Zrušit</button>
@@ -1443,35 +1746,63 @@
     } else selStrip.style.display = 'none';
 
     const routeSet = new Set(state.countries);
-    const list = DATA.CAMPS.filter(c => routeSet.has(c.country) && (state.campCountryFilter === 'all' || c.country === state.campCountryFilter) && (!state.campFilters.rooftopTent || c.rooftopTent) && (!state.campFilters.largePlots || c.largePlots) && (!dogEff || c.dogFriendly))
-      .sort((a, b) => state.campSort === 'price' ? (a.priceEur - b.priceEur || b.rating - a.rating) : ((state.campCountryFilter === 'all' ? ((b.country === destCode ? 1 : 0) - (a.country === destCode ? 1 : 0)) : 0) || (b.rating - a.rating) || (a.priceEur - b.priceEur)));
+    const enriched = allCamps
+      .filter(c => routeSet.has(c.country) && (state.campCountryFilter === 'all' || c.country === state.campCountryFilter) && (!state.campFilters.rooftopTent || c.rooftopTent) && (!state.campFilters.largePlots || c.largePlots) && (!dogEff || c.dogFriendly))
+      .map(c => ({ ...c, geo: getCampRouteMetrics(c) }))
+      .filter(c => {
+        if (state.campScope === 'dest') return c.geo.isAtDest || (c.geo.destKm === Infinity && c.country === destCode);
+        if (state.campScope === 'route') return c.geo.isOnRoute;
+        return true;
+      });
 
-    document.getElementById('camps-grid').innerHTML = !list.length
-      ? '<div class="empty-state" style="grid-column:1/-1;">Žádný kemp neodpovídá zvoleným filtrům.</div>'
-      : list.map(c => {
+    enriched.sort((a, b) => {
+      if (state.campSort === 'price') return (a.priceEur - b.priceEur) || (b.rating - a.rating);
+      if (state.campSort === 'rating') return (b.rating - a.rating) || (a.geo.destKm - b.geo.destKm);
+      // 'relevance': At destination first (by distance), then on-route (by corridor detour), then rest
+      const rank = x => (x.geo.isAtDest ? 0 : x.geo.isOnRoute ? 1 : 2);
+      return (rank(a) - rank(b)) || (a.geo.isAtDest ? a.geo.destKm - b.geo.destKm : a.geo.routeKm - b.geo.routeKm) || (b.rating - a.rating);
+    });
+
+    const viaCampIds = new Set(state.viaPoints.map(v => v.campId).filter(Boolean));
+
+    document.getElementById('camps-grid').innerHTML = !enriched.length
+      ? `<div class="empty-state" style="grid-column:1/-1;">V tomto filtru nebyl nalezen žádný vestavěný kemp. Klikněte na <strong>„Najít další kempy u cíle a po trase (OSM)“</strong> výše!</div>`
+      : enriched.map(c => {
           const sel = c.id === state.selectedCampId;
+          const inRoute = viaCampIds.has(c.id);
+          const cCurr = getCountryCurrency(c.country);
+          const cCzk = c.priceEur * m.rates.EUR;
+          const mainPrice = cCurr === 'CZK' ? fmtCZK(cCzk) : fmtCurr(czkToCurr(cCzk, cCurr, m.rates), cCurr);
+          const subPrice = cCurr === 'CZK' ? '' : `<div class="hint mono">cca ${fmtCZK(cCzk)}</div>`;
+          const locBadge = c.geo.isAtDest
+            ? `<span class="tag tag-forest mono">V cíli · ${Math.round(c.geo.destKm)} km</span>`
+            : c.geo.isOnRoute
+              ? `<span class="tag tag-terra mono">Po cestě · ~${Math.round(c.geo.routeKm)} km od trasy</span>`
+              : '';
           return `
             <article class="item-card ${sel ? 'selected-card' : ''}">
               <div>
                 <div class="item-card-top">
                   <div><h3>${escapeHtml(c.name)}</h3><div class="hint" style="margin-top:2px;"><span class="mono">${c.country}</span> · ${escapeHtml(c.region)}</div></div>
-                  <span class="rating-badge">${fmtNum(c.rating, 1)} ★</span>
+                  <span class="rating-badge">${c.isOsm ? 'OSM' : `${fmtNum(c.rating, 1)} ★`}</span>
                 </div>
                 <div class="filter-strip" style="margin:8px 0;">
-                  ${c.rooftopTent ? '<span class="tag tag-forest">Střešní stan</span>' : ''}
-                  ${c.largePlots ? '<span class="tag tag-forest">Velké parcely + el.</span>' : ''}
+                  ${locBadge}
+                  ${c.rooftopTent ? '<span class="tag">Střešní stan</span>' : ''}
+                  ${c.largePlots ? '<span class="tag">Karavany + el.</span>' : ''}
                   ${c.dogFriendly ? '<span class="tag">Pes povolen</span>' : '<span class="tag tag-warn">Bez psů</span>'}
                 </div>
                 <p style="margin:0;font-size:0.84rem;color:var(--text-secondary);">${escapeHtml(c.desc)}</p>
               </div>
-              <div class="item-card-footer">
+              <div class="item-card-footer" style="flex-wrap:wrap;gap:8px;">
                 <div>
-                  <div class="mono" style="font-weight:700;font-size:1rem;color:var(--accent-forest);">${fmtEUR(c.priceEur)}<span style="font-size:0.74rem;font-weight:500;color:var(--text-muted);"> / noc</span></div>
-                  <div class="hint mono">cca ${fmtCZK(c.priceEur * state.rateEUR)}</div>
+                  <div class="mono" style="font-weight:700;font-size:1rem;color:var(--accent-forest);">${mainPrice}<span style="font-size:0.74rem;font-weight:500;color:var(--text-muted);"> / noc</span></div>
+                  ${subPrice}
                 </div>
-                <div style="display:flex;gap:6px;">
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
                   <a href="${buildMapyPointUrl(c.name, c.coords)}" target="_blank" rel="noopener" class="btn btn-xs">Mapa</a>
-                  <button type="button" class="btn btn-sm ${sel ? 'btn-forest' : 'btn-primary'}" data-use-camp="${c.id}">${sel ? '✓ V rozpočtu' : 'Použít v rozpočtu'}</button>
+                  <button type="button" class="btn btn-xs ${inRoute ? 'btn-forest' : 'btn-forest-soft'}" data-add-camp-via="${c.id}">${inRoute ? '✓ V trase' : '+ Nocleh do trasy'}</button>
+                  <button type="button" class="btn btn-sm ${sel ? 'btn-forest' : 'btn-primary'}" data-use-camp="${c.id}">${sel ? '✓ V rozpočtu' : 'Do rozpočtu'}</button>
                 </div>
               </div>
             </article>
@@ -1479,10 +1810,53 @@
         }).join('');
   }
 
+  function buildPreTripChecklist() {
+    const items = [];
+    const set = new Set(state.countries);
+    const destCurr = getDestCurrency();
+
+    if (set.has('CZ') && !state.hasCzAnnual) items.push({ id: 'vig_cz', text: 'Koupit elektronickou CZ dálniční známku (edalnice.cz)' });
+    if (set.has('AT')) items.push({ id: 'vig_at', text: state.days > 10 ? 'Koupit rakouskou 2měsíční známku včas (18denní lhůta online, nebo na benzince!)' : 'Koupit rakouskou digitální známku ASFINAG a sundat/vypnout autokameru' });
+    if (set.has('SI')) items.push({ id: 'vig_si', text: 'Koupit slovinskou e-vinjetu (evinjeta.dars.si) – zkontrolovat třídu 2A vs. 2B' });
+    if (set.has('SK')) items.push({ id: 'vig_sk', text: state.hasTrailer ? 'Koupit 2 slovenské e-známky (auto + přívěs O2 nad 3,5 t)' : 'Koupit slovenskou e-známku (eznamka.sk)' });
+    if (set.has('HU')) items.push({ id: 'vig_hu', text: 'Koupit maďarskou E-Matricu (nemzetiutdij.hu) a uschovat potvrzení' });
+    if (set.has('DE')) items.push({ id: 'warn_de', text: 'Vypnout hlášení radarů v navigaci / Waze v Německu (přísný zákaz!)' });
+    if (set.has('BA') || set.has('ME')) items.push({ id: 'roam_noneu', text: 'Vypnout mobilní datový roaming mimo EU (BA / ME) a vzít zelenou kartu + pas' });
+    if (destCurr !== 'CZK') {
+      const cMeta = DATA.CURRENCIES[destCurr];
+      items.push({ id: `cash_${destCurr}`, text: `Připravit kartu bez přirážky (Revolut/Wise) a menší hotovost v měně ${cMeta.name} (${cMeta.symbol})` });
+    }
+    if (state.hasTrailer) items.push({ id: 'equip_trailer', text: set.has('HR') ? 'Zkontrolovat 2 výstražné trojúhelníky (povinné v HR), zrcátka a tlak v pneu přívěsu' : 'Zkontrolovat výbavu a tlak v pneu soupravy / karavanu' });
+    if (state.withDog) items.push({ id: 'equip_dog', text: set.has('AT') ? 'Europas psa, platná vzteklina + povinný náhubek (Maulkorb) do rakouských lanovek' : 'Europas psa, čip, platná vzteklina, vodítko a miska na cestu' });
+    if (state.withDrone) items.push({ id: 'equip_drone', text: 'Štítek provozovatele na dronu, pojištění a lokální registrace (AMC HR / DroneTower PL / D-Flight IT)' });
+    items.push({ id: 'offline_maps', text: 'Stáhnout offline mapy cílových zemí v Mapy.com / Google Maps' });
+    return items;
+  }
+
   function renderTab5Pravidla() {
     if (state.rulesCountry !== 'all' && !state.countries.includes(state.rulesCountry)) state.rulesCountry = state.countries[0];
     document.getElementById('rules-country-tabs').innerHTML = `${state.countries.map(c => `<button type="button" class="pill-btn ${state.rulesCountry === c ? 'active' : ''}" data-rule-country="${c}"><span class="mono">${c}</span> ${DATA.COUNTRIES[c].name}</button>`).join('')}<button type="button" class="pill-btn ${state.rulesCountry === 'all' ? 'active' : ''}" data-rule-country="all">Všechny země (${state.countries.length})</button>`;
     document.getElementById('rules-quick-toggles').innerHTML = `<button type="button" class="pill-btn ${state.hasTrailer ? 'auto-active' : ''}" data-quick-toggle="trailer">Přívěs / >3,5 t: ${state.hasTrailer ? 'ZAP' : 'VYP'}</button><button type="button" class="pill-btn ${state.withDog ? 'active' : ''}" data-quick-toggle="dog">Pravidla pro psy: ${state.withDog ? 'ZAP' : 'VYP'}</button><button type="button" class="pill-btn ${state.withDrone ? 'auto-active' : ''}" data-quick-toggle="drone">Pravidla pro drony: ${state.withDrone ? 'ZAP' : 'VYP'}</button>`;
+
+    // Render Pre-Trip Checklist
+    const ckItems = buildPreTripChecklist();
+    const doneCnt = ckItems.filter(it => state.checklistDone?.[it.id]).length;
+    const progEl = document.getElementById('pretrip-progress-hint');
+    if (progEl) progEl.textContent = `Splněno ${doneCnt} z ${ckItems.length} položek – vaše odškrtnutí se ukládá automaticky.`;
+    const ckWrap = document.getElementById('pretrip-checklist');
+    if (ckWrap) {
+      ckWrap.innerHTML = ckItems.map(it => {
+        const done = Boolean(state.checklistDone?.[it.id]);
+        return `
+          <label class="tunnel-item ${done ? 'active' : ''}" style="padding:8px 11px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <input type="checkbox" data-pretrip-id="${it.id}" ${done ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent-forest);" />
+              <span style="font-size:0.86rem;${done ? 'text-decoration:line-through;color:var(--text-muted);' : 'font-weight:500;'}">${escapeHtml(it.text)}</span>
+            </div>
+          </label>
+        `;
+      }).join('');
+    }
 
     const list = state.rulesCountry === 'all' ? state.countries : [state.rulesCountry];
     document.getElementById('rules-content-wrap').innerHTML = list.map(code => {
@@ -1490,7 +1864,7 @@
       return `
         <article class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
-            <div style="display:flex;align-items:center;gap:9px;"><span class="country-badge">${c.code}</span><h3 style="margin:0;font-size:1.05rem;">${escapeHtml(c.name)}</h3></div>
+            <div style="display:flex;align-items:center;gap:9px;"><span class="country-badge">${c.code}</span><h3 style="margin:0;font-size:1.05rem;">${escapeHtml(c.name)}</h3><span class="tag mono">${DATA.CURRENCIES[c.currency].code} (${DATA.CURRENCIES[c.currency].symbol})</span></div>
             <span class="hint mono">Limity km/h</span>
           </div>
           <div class="speed-badges">
@@ -1513,6 +1887,10 @@
   }
 
   function renderTab6Rozpocet(m) {
+    const dc = m.destCurrency;
+    const dcMeta = DATA.CURRENCIES[dc] || DATA.CURRENCIES.EUR;
+    const fmtDestSub = czk => dc === 'CZK' ? '' : ` (${fmtCurr(czkToCurr(czk, dc, m.rates), dc)})`;
+
     setInputIfNotFocused('input-budget-nights', state.budget.nights);
     setInputIfNotFocused('input-budget-night-eur', state.budget.nightPriceEur);
     setInputIfNotFocused('input-budget-food-pp', state.budget.foodPerPersonDayCzk);
@@ -1521,22 +1899,48 @@
     setInputIfNotFocused('input-trip-name', state.tripName);
 
     document.getElementById('sum-total-czk').textContent = fmtCZK(m.grandTotalCzk);
-    document.getElementById('sum-total-eur').textContent = fmtEUR(m.grandTotalEur);
+    document.getElementById('sum-total-eur').textContent = dc === 'CZK' ? 'Tuzemská cesta v Kč' : `${fmtCurr(m.grandTotalDest, dc)} (${dcMeta.name})`;
     document.getElementById('sum-pp-czk').textContent = fmtCZK(m.perPersonCzk);
-    document.getElementById('sum-pp-eur').textContent = `${fmtEUR(m.perPersonEur)} (${m.people} os.)`;
+    document.getElementById('sum-pp-eur').textContent = dc === 'CZK' ? `${m.people} os.` : `${fmtCurr(m.perPersonDest, dc)} (${m.people} os.)`;
     document.getElementById('sum-km').textContent = `${fmtNum(m.totalKm)} km`;
     document.getElementById('sum-time-liters').textContent = `${fmtTime(m.totalHours)} · ${fmtNum(m.totalLiters, 1)} l`;
 
-    document.getElementById('b-fuel-summary').textContent = `${fmtCZK(m.fuelCostCZK)} (${fmtEUR(m.fuelCostEUR)})`;
+    // Quick FX converter card
+    const fxCard = document.getElementById('fx-converter-card');
+    if (fxCard) {
+      if (dc === 'CZK') {
+        fxCard.style.display = 'none';
+      } else {
+        fxCard.style.display = 'block';
+        const rCzk = currRateToCzk(dc, m.rates);
+        const unitLabel = dc === 'HUF' ? `100 Ft = ${fmtNum(rCzk * 100, 2)} Kč` : `1 ${dcMeta.symbol} = ${fmtNum(rCzk, 2)} Kč`;
+        document.getElementById('fx-conv-title').textContent = `Rychlý převodník měny: ${dcMeta.name} (${dcMeta.symbol}) ↔ Kč`;
+        document.getElementById('fx-conv-rate-hint').textContent = `Aktuální kurz: ${unitLabel} (${liveMeta.ratesSource}).`;
+        document.getElementById('lbl-fx-local').textContent = `Částka v ${dc} (${dcMeta.symbol})`;
+        const locInp = document.getElementById('input-fx-local');
+        const czkInp = document.getElementById('input-fx-czk');
+        if (locInp && czkInp && document.activeElement !== locInp && document.activeElement !== czkInp) {
+          const sample = dc === 'HUF' ? 10000 : 100;
+          if (!locInp.dataset.touched || locInp.dataset.currency !== dc) {
+            locInp.value = sample;
+            locInp.dataset.currency = dc;
+            delete locInp.dataset.touched;
+          }
+          czkInp.value = Math.round((Number(locInp.value) || 0) * rCzk);
+        }
+      }
+    }
+
+    document.getElementById('b-fuel-summary').textContent = `${fmtCZK(m.fuelCostCZK)}${fmtDestSub(m.fuelCostCZK)}`;
     document.getElementById('b-fuel-detail').textContent = `${fmtNum(m.totalLiters, 1)} l celkem · ${fmtNum(m.litersCz, 1)} l ČR + ${fmtNum(m.litersAbroad, 1)} l zahraničí`;
-    document.getElementById('b-tolls-summary').textContent = `${fmtCZK(m.tollsTotalCzk)} (${fmtEUR(m.tollsTotalEur)})`;
-    document.getElementById('b-accom-summary').textContent = `${fmtCZK(m.accomCzk)} (${fmtEUR(m.accomEur)})`;
-    document.getElementById('b-food-summary').textContent = `${fmtCZK(m.foodCzk)} (${fmtEUR(m.foodEur)})`;
+    document.getElementById('b-tolls-summary').textContent = `${fmtCZK(m.tollsTotalCzk)}${fmtDestSub(m.tollsTotalCzk)}`;
+    document.getElementById('b-accom-summary').textContent = `${fmtCZK(m.accomCzk)}${fmtDestSub(m.accomCzk)}`;
+    document.getElementById('b-food-summary').textContent = `${fmtCZK(m.foodCzk)}${fmtDestSub(m.foodCzk)}`;
     document.getElementById('b-food-detail').textContent = `${m.days} dní × ${m.people} os. × ${fmtNum(state.budget.foodPerPersonDayCzk)} Kč`;
-    document.getElementById('b-acts-summary').textContent = `${fmtCZK(m.activitiesCzk)} (${fmtEUR(m.activitiesEur)})`;
+    document.getElementById('b-acts-summary').textContent = `${fmtCZK(m.activitiesCzk)}${fmtDestSub(m.activitiesCzk)}`;
     document.getElementById('b-reserve-summary').textContent = `${fmtCZK(m.reserveCzk)} (${state.budget.reservePct} %)`;
 
-    const selCamp = DATA.CAMPS.find(c => c.id === state.selectedCampId);
+    const selCamp = getAllCamps().find(c => c.id === state.selectedCampId);
     document.getElementById('b-camp-badge').innerHTML = selCamp ? `<span class="tag tag-forest">Kemp: ${escapeHtml(selCamp.name)}</span>` : '<span class="tag">Ruční cena za noc</span>';
 
     const segs = [
@@ -1574,10 +1978,12 @@
 
   function buildPlainTextItinerary(m) {
     const prof = DATA.VEHICLE_PROFILES[state.vehicleProfile] || DATA.VEHICLE_PROFILES.car;
-    const selCamp = DATA.CAMPS.find(c => c.id === state.selectedCampId);
+    const selCamp = getAllCamps().find(c => c.id === state.selectedCampId);
     const chosenRests = state.selectedRestaurants.map(id => DATA.RESTAURANTS.find(r => r.id === id)).filter(Boolean);
     const pts = collectRoutePoints(state.navIncludeReturn);
     const fuelAdv = computeFuelAdvice(m);
+    const dc = m.destCurrency;
+    const fmtDestParen = czk => dc === 'CZK' ? '' : ` (${fmtCurr(czkToCurr(czk, dc, m.rates), dc)})`;
 
     const lines = [
       '============================================================',
@@ -1594,14 +2000,14 @@
       pts.length ? `• Waze (cíl):  ${buildWazePointUrl(pts[pts.length - 1].label, pts[pts.length - 1].coords)}` : '',
       '',
       '--- KDE DOTANKOVAT (PHM) ---',
-      `• Nejlevnější na trase: ${fuelAdv.cheapest.name} (${fmtNum(fuelAdv.cheapest.czk, 2)} Kč/l)`,
-      `• Nejdražší na trase:   ${fuelAdv.priciest.name} (${fmtNum(fuelAdv.priciest.czk, 2)} Kč/l)`,
+      `• Nejlevnější na trase: ${fuelAdv.cheapest.name} (${fmtNum(fuelAdv.cheapest.czk, 2)} Kč/l${fuelAdv.cheapest.currency !== 'CZK' ? ` · ${fmtCurr(fuelAdv.cheapest.localPrice, fuelAdv.cheapest.currency)}/l` : ''})`,
+      `• Nejdražší na trase:   ${fuelAdv.priciest.name} (${fmtNum(fuelAdv.priciest.czk, 2)} Kč/l${fuelAdv.priciest.currency !== 'CZK' ? ` · ${fmtCurr(fuelAdv.priciest.localPrice, fuelAdv.priciest.currency)}/l` : ''})`,
       `• Bezpečný dojezd:      ~${fmtNum(fuelAdv.safeRangeKm)} km`,
       '',
       '--- SOUHRN ROZPOČTU ---',
       `• Vzdálenost: ${fmtNum(m.totalKm)} km | Čistá jízda: ${fmtTime(m.totalHours)} | Palivo: ${fmtNum(m.totalLiters, 1)} l (${fmtCZK(m.fuelCostCZK)})`,
-      `• Mýto:       ${fmtCZK(m.tollsTotalCzk)} (${fmtEUR(m.tollsTotalEur)}) | Ubytování: ${fmtCZK(m.accomCzk)} | Jídlo: ${fmtCZK(m.foodCzk)}`,
-      `=> CELKEM:    ${fmtCZK(m.grandTotalCzk)} (${fmtEUR(m.grandTotalEur)}) | NA OSOBU: ${fmtCZK(m.perPersonCzk)}`,
+      `• Mýto:       ${fmtCZK(m.tollsTotalCzk)}${fmtDestParen(m.tollsTotalCzk)} | Ubytování: ${fmtCZK(m.accomCzk)} | Jídlo: ${fmtCZK(m.foodCzk)}`,
+      `=> CELKEM:    ${fmtCZK(m.grandTotalCzk)}${fmtDestParen(m.grandTotalCzk)} | NA OSOBU: ${fmtCZK(m.perPersonCzk)}${fmtDestParen(m.perPersonCzk)}`,
       '',
       '--- ETAPY CESTY ---'
     ];
@@ -1609,7 +2015,12 @@
       lines.push(`${String(i + 1).padStart(2, '0')}. ${st.from} → ${st.to} | ${fmtNum(st.km)} km | ${fmtTime(st.hours)} | ~${fmtCZK(st.costCZK)}`);
       if (st.note) lines.push(`    Pozn.: ${st.note}`);
     });
-    if (selCamp) lines.push('', '--- VYBRANÝ KEMP ---', `• ${selCamp.name} (${selCamp.country}) – ${fmtNum(selCamp.rating, 1)} ★ | ${fmtEUR(selCamp.priceEur)}/noc`);
+    if (selCamp) {
+      const cCurr = getCountryCurrency(selCamp.country);
+      const cCzk = selCamp.priceEur * m.rates.EUR;
+      const cPrice = cCurr === 'CZK' ? fmtCZK(cCzk) : `${fmtCurr(czkToCurr(cCzk, cCurr, m.rates), cCurr)} (${fmtCZK(cCzk)})`;
+      lines.push('', '--- VYBRANÝ KEMP ---', `• ${selCamp.name} (${selCamp.country}) – ${selCamp.isOsm ? 'OSM' : `${fmtNum(selCamp.rating, 1)} ★`} | ${cPrice}/noc`);
+    }
     if (chosenRests.length) {
       lines.push('', '--- RESTAURACE ---');
       chosenRests.forEach(r => lines.push(`• [${r.country}] ${r.name} (${r.priceTier}) – ${r.dish}`));
@@ -1691,15 +2102,21 @@
 
     const destInp = document.getElementById('input-dest');
     const destDd = document.getElementById('ac-dest');
-    attachAutocomplete(destInp, destDd, picked => {
-      state.destination = { name: picked.name, country: picked.country, coords: picked.coords };
-      destInp.value = picked.name;
+    const applyNewDestination = destObj => {
+      state.destination = destObj;
+      if (destObj.country && destObj.country !== 'HR') {
+        state.viaPoints = state.viaPoints.filter(v => v.id !== 'via_plitvice');
+        if (state.selectedCampId === 'camp_paklenica') state.selectedCampId = null;
+      }
       syncRouteAndRebuild(false);
+    };
+    attachAutocomplete(destInp, destDd, picked => {
+      destInp.value = picked.name;
+      applyNewDestination({ name: picked.name, country: picked.country, coords: picked.coords });
     });
     destInp.addEventListener('change', () => {
       const res = resolvePlaceByName(destInp.value);
-      state.destination = { name: destInp.value.trim() || 'Zadar', country: res.country, coords: res.coords };
-      syncRouteAndRebuild(false);
+      applyNewDestination({ name: destInp.value.trim() || 'Zadar', country: res.country, coords: res.coords });
     });
 
     document.getElementById('btn-gps-origin').addEventListener('click', detectGpsOrigin);
@@ -1720,6 +2137,20 @@
       const inp = document.getElementById(`via-inp-${id}`);
       if (inp) inp.focus();
     });
+
+    const btnSaveHome = document.getElementById('btn-save-home');
+    if (btnSaveHome) {
+      btnSaveHome.addEventListener('click', () => {
+        if (!state.origin || !state.origin.name) {
+          showToast('Nejdříve zadejte výchozí místo „Odkud“.');
+          return;
+        }
+        const prev = loadUserPrefs();
+        safeStorage.set(STORAGE_PREFS, JSON.stringify({ ...prev, homeOrigin: { ...state.origin } }));
+        saveUserPrefsFromState(state);
+        showToast(`⌂ Domovský start „${state.origin.name}“ uložen pro příští cesty!`);
+      });
+    }
 
     document.getElementById('via-list').addEventListener('click', e => {
       const rem = e.target.closest('[data-via-remove]');
@@ -1918,23 +2349,97 @@
     });
 
     // TAB 4: Camps
+    document.querySelectorAll('[data-camp-scope]').forEach(b => b.addEventListener('click', () => {
+      state.campScope = b.dataset.campScope;
+      renderTab4Kempy();
+      persistCurrentState();
+    }));
+    const btnOsmCamps = document.getElementById('btn-find-osm-camps');
+    if (btnOsmCamps) btnOsmCamps.addEventListener('click', fetchOsmCampsOnline);
     document.getElementById('camp-sort-select').addEventListener('change', e => { state.campSort = e.target.value; renderTab4Kempy(); persistCurrentState(); });
     document.getElementById('camp-country-pills').addEventListener('click', e => { const b = e.target.closest('[data-camp-country]'); if (b) { state.campCountryFilter = b.dataset.campCountry; renderTab4Kempy(); persistCurrentState(); } });
     document.getElementById('flt-rooftop').addEventListener('click', () => { state.campFilters.rooftopTent = !state.campFilters.rooftopTent; renderTab4Kempy(); persistCurrentState(); });
     document.getElementById('flt-caravan').addEventListener('click', () => { state.campFilters.largePlots = !state.campFilters.largePlots; renderTab4Kempy(); persistCurrentState(); });
     document.getElementById('flt-dog').addEventListener('click', () => { if (state.withDog) { showToast('Filtr je zapnutý volbou „Cestuji se psem“.'); return; } state.campFilters.dogFriendly = !state.campFilters.dogFriendly; renderTab4Kempy(); persistCurrentState(); });
     document.getElementById('camps-grid').addEventListener('click', e => {
+      const viaBtn = e.target.closest('[data-add-camp-via]');
+      if (viaBtn) {
+        const c = getAllCamps().find(x => x.id === viaBtn.dataset.addCampVia);
+        if (!c) return;
+        const exIdx = state.viaPoints.findIndex(v => v.campId === c.id);
+        if (exIdx !== -1) {
+          state.viaPoints.splice(exIdx, 1);
+          syncRouteAndRebuild(state.countriesManual);
+          showToast(`Nocleh odebrán z trasy: ${c.name}`);
+        } else {
+          state.viaPoints.push({
+            id: `via_${Date.now()}`,
+            name: c.name,
+            country: c.country,
+            coords: c.coords,
+            campId: c.id,
+            isExplicitStop: true,
+            note: `Nocleh po cestě (${c.region})`
+          });
+          syncRouteAndRebuild(state.countriesManual);
+          showToast(`✓ Nocleh přidán do trasy: ${c.name}`);
+        }
+        return;
+      }
       const b = e.target.closest('[data-use-camp]'); if (!b) return;
-      const c = DATA.CAMPS.find(x => x.id === b.dataset.useCamp); if (!c) return;
+      const c = getAllCamps().find(x => x.id === b.dataset.useCamp); if (!c) return;
+      const m = computeMetrics();
+      const cCurr = getCountryCurrency(c.country);
+      const cCzk = c.priceEur * m.rates.EUR;
+      const priceLabel = cCurr === 'CZK' ? fmtCZK(cCzk) : fmtCurr(czkToCurr(cCzk, cCurr, m.rates), cCurr);
       state.selectedCampId = c.id; state.budget.nightPriceEur = c.priceEur;
-      updateAll(); showToast(`✓ Kemp „${c.name}“ (${fmtEUR(c.priceEur)}/noc) propsán do rozpočtu!`);
+      updateAll(); showToast(`✓ Kemp „${c.name}“ (${priceLabel}/noc) propsán do rozpočtu!`);
     });
 
-    // TAB 5: Rules
+    // TAB 5: Rules & Pre-Trip Checklist
     document.getElementById('rules-country-tabs').addEventListener('click', e => { const b = e.target.closest('[data-rule-country]'); if (b) { state.rulesCountry = b.dataset.ruleCountry; renderTab5Pravidla(); persistCurrentState(); } });
     document.getElementById('rules-quick-toggles').addEventListener('click', e => { const b = e.target.closest('[data-quick-toggle]'); if (!b) return; const t = b.dataset.quickToggle; if (t === 'trailer') state.hasTrailer = !state.hasTrailer; else if (t === 'dog') state.withDog = !state.withDog; else state.withDrone = !state.withDrone; updateAll(); });
+    const pretripEl = document.getElementById('pretrip-checklist');
+    if (pretripEl) {
+      pretripEl.addEventListener('change', e => {
+        const chk = e.target.closest('input[data-pretrip-id]');
+        if (!chk) return;
+        if (!state.checklistDone) state.checklistDone = {};
+        state.checklistDone[chk.dataset.pretripId] = chk.checked;
+        renderTab5Pravidla();
+        persistCurrentState();
+      });
+    }
+    const btnResetChecklist = document.getElementById('btn-reset-checklist');
+    if (btnResetChecklist) {
+      btnResetChecklist.addEventListener('click', () => {
+        state.checklistDone = {};
+        renderTab5Pravidla();
+        persistCurrentState();
+        showToast('Kontrolní seznam před odjezdem vynulován.');
+      });
+    }
 
-    // TAB 6: Budget & Saved Trips
+    // TAB 6: Budget, Quick FX Converter & Saved Trips
+    const fxLocInp = document.getElementById('input-fx-local');
+    const fxCzkInp = document.getElementById('input-fx-czk');
+    if (fxLocInp && fxCzkInp) {
+      fxLocInp.addEventListener('input', () => {
+        fxLocInp.dataset.touched = '1';
+        const m = computeMetrics();
+        const rCzk = currRateToCzk(m.destCurrency, m.rates);
+        const val = Math.max(0, Number(fxLocInp.value) || 0);
+        fxCzkInp.value = Math.round(val * rCzk);
+      });
+      fxCzkInp.addEventListener('input', () => {
+        fxLocInp.dataset.touched = '1';
+        const m = computeMetrics();
+        const rCzk = currRateToCzk(m.destCurrency, m.rates) || 1;
+        const val = Math.max(0, Number(fxCzkInp.value) || 0);
+        const dec = DATA.CURRENCIES[m.destCurrency]?.decimals ?? 2;
+        fxLocInp.value = dec === 0 ? Math.round(val / rCzk) : Number((val / rCzk).toFixed(dec));
+      });
+    }
     document.getElementById('input-budget-nights').addEventListener('input', e => { state.budget.nights = Math.max(0, Number(e.target.value) || 0); state.budget.nightsManual = true; updateAll({ skipStagesRebuild: true }); });
     document.getElementById('input-budget-night-eur').addEventListener('input', e => { state.budget.nightPriceEur = Math.max(0, Number(e.target.value) || 0); state.selectedCampId = null; updateAll({ skipStagesRebuild: true }); });
     document.getElementById('input-budget-food-pp').addEventListener('input', e => { state.budget.foodPerPersonDayCzk = Math.max(0, Number(e.target.value) || 0); updateAll({ skipStagesRebuild: true }); });
@@ -1949,13 +2454,13 @@
       if (i !== -1) savedTrips[i] = entry; else savedTrips.unshift(entry);
       persistSavedTrips(); renderSavedTripsList(); showToast(`Cesta „${name}“ uložena.`);
     });
-    document.getElementById('btn-reset-trip').addEventListener('click', () => { state = createDefaultState(); updateAll(); fetchLiveRatesAndFuel(false); switchTab('trasa'); showToast('Obnovena výchozí ukázková trasa.'); });
+    document.getElementById('btn-reset-trip').addEventListener('click', () => { state = createDefaultState(); updateAll(); fetchLiveRatesAndFuel(false); switchTab('trasa'); showToast('Obnovena výchozí trasa (vaše uložené auto a předvolby zůstaly zachovány).'); });
     document.getElementById('saved-trips-list').addEventListener('click', e => {
       const lb = e.target.closest('[data-load-trip]');
       if (lb) {
         const f = savedTrips.find(t => t.id === lb.dataset.loadTrip); if (!f) return;
         const d = createDefaultState();
-        state = { ...d, ...JSON.parse(JSON.stringify(f.snapshot)), origin: { ...d.origin, ...(f.snapshot.origin || {}) }, destination: { ...d.destination, ...(f.snapshot.destination || {}) }, campFilters: { ...d.campFilters, ...(f.snapshot.campFilters || {}) }, budget: { ...d.budget, ...(f.snapshot.budget || {}) } };
+        state = { ...d, ...JSON.parse(JSON.stringify(f.snapshot)), origin: { ...d.origin, ...(f.snapshot.origin || {}) }, destination: { ...d.destination, ...(f.snapshot.destination || {}) }, campFilters: { ...d.campFilters, ...(f.snapshot.campFilters || {}) }, checklistDone: { ...d.checklistDone, ...(f.snapshot.checklistDone || {}) }, budget: { ...d.budget, ...(f.snapshot.budget || {}) } };
         updateAll(); switchTab('trasa'); showToast(`Načtena cesta: „${f.name}“.`); return;
       }
       const db = e.target.closest('[data-delete-trip]');
@@ -1968,5 +2473,9 @@
     switchTab(state.activeTab || 'trasa');
     updateAll();
     fetchLiveRatesAndFuel(false);
+    window.addEventListener('pagehide', persistCurrentState);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') persistCurrentState();
+    });
   });
 })();

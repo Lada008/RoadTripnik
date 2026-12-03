@@ -75,24 +75,30 @@ def fetch_cnb_rates():
         code = parts[3].strip().upper()
         amount = float(parts[2].replace(",", "."))
         val = float(parts[4].replace(",", ".")) / amount
-        if code in ("EUR", "PLN"):
-            rates[code] = round(val, 3)
+        if code in ("EUR", "PLN", "HUF"):
+            rates[code] = round(val, 4 if code == "HUF" else 3)
 
     if not (18.0 <= rates.get("EUR", 0) <= 35.0 and 3.0 <= rates.get("PLN", 0) <= 9.0):
         raise ValueError(f"CNB rates out of bounds: {rates}")
-    return {"EUR": rates["EUR"], "PLN": rates["PLN"], "date": iso_date, "source": "ČNB"}
+    huf = rates.get("HUF", 0.066)
+    if not (0.04 <= huf <= 0.12):
+        huf = 0.066
+    bam = round(rates["EUR"] / 1.95583, 3)
+    return {"EUR": rates["EUR"], "PLN": rates["PLN"], "HUF": huf, "BAM": bam, "date": iso_date, "source": "ČNB"}
 
 
 def fetch_frankfurter_rates():
-    raw = json.loads(http_get("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=CZK,PLN").decode("utf-8"))
+    raw = json.loads(http_get("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=CZK,PLN,HUF").decode("utf-8"))
     czk = float(raw["rates"]["CZK"])
-    pln_per_eur = float(raw["rates"]["PLN"])
-    pln_czk = czk / pln_per_eur
+    pln_czk = czk / float(raw["rates"]["PLN"])
+    huf_czk = czk / float(raw["rates"]["HUF"]) if raw["rates"].get("HUF") else 0.066
     if not (18.0 <= czk <= 35.0 and 3.0 <= pln_czk <= 9.0):
         raise ValueError("Frankfurter rates out of bounds")
     return {
         "EUR": round(czk, 3),
         "PLN": round(pln_czk, 3),
+        "HUF": round(huf_czk, 4),
+        "BAM": round(czk / 1.95583, 3),
         "date": raw.get("date", datetime.date.today().isoformat()),
         "source": "ECB (Frankfurter)",
     }
