@@ -924,8 +924,12 @@ input[type="range"] {
 }
 
 .ac-input {
-  padding-right: 36px !important;
+  padding-right: 40px !important;
   font-weight: 600;
+}
+
+.ac-input.has-bypass-pill {
+  padding-right: 102px !important;
 }
 
 .ac-country-pill {
@@ -942,6 +946,12 @@ input[type="range"] {
   padding: 1px 5px;
   border-radius: 3px;
   pointer-events: none;
+}
+
+.ac-country-pill.is-bypass {
+  background: var(--accent-forest-soft);
+  color: var(--accent-forest);
+  border-color: rgba(42, 77, 62, 0.3);
 }
 
 .ac-dropdown {

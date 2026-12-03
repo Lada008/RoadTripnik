@@ -19,36 +19,49 @@
     };
   })();
 
-  // Unified searchable catalog (~240+ real Czech & EU places with GPS & country)
+  // Unified searchable catalog (~250+ real Czech & EU places with GPS, highway bypass coords & country)
   const SEARCH_CATALOG = (() => {
     const items = [];
     const seen = new Set();
-    const add = (name, sub, country, coords, kind, aliases = []) => {
+    const add = (name, sub, country, coords, kind, aliases = [], transitCoords = null, transitLabel = null, isExplicitStop = false) => {
       const key = `${name.toLowerCase()}_${country}`;
       if (seen.has(key)) return;
       seen.add(key);
-      items.push({ name, sub, country, coords, kind, aliases });
+      items.push({ name, sub, country, coords, kind, aliases, transitCoords, transitLabel, isExplicitStop });
     };
-    DATA.PLACES_DB.forEach(p => add(p.name, p.region, p.country, p.coords, 'Město / obec', p.aliases || []));
-    DATA.POIS.forEach(p => add(p.name, p.corridor, p.country, p.coords, 'Tip po cestě', []));
-    DATA.CAMPS.forEach(c => add(c.name, c.region, c.country, c.coords, 'Kemp', []));
-    DATA.RESTAURANTS.forEach(r => add(r.name, r.location || 'Restaurace po cestě', r.country, r.coords, 'Restaurace', []));
+    DATA.PLACES_DB.forEach(p => add(p.name, p.region, p.country, p.coords, 'Město / obec', p.aliases || [], p.transitCoords || null, p.transitLabel || null, false));
+    DATA.POIS.forEach(p => add(p.name, p.corridor, p.country, p.coords, 'Tip po cestě', [], null, null, true));
+    DATA.CAMPS.forEach(c => add(c.name, c.region, c.country, c.coords, 'Kemp', [], null, null, true));
+    DATA.RESTAURANTS.forEach(r => add(r.name, r.location || 'Restaurace po cestě', r.country, r.coords, 'Restaurace', [], null, null, true));
     return items;
   })();
 
+  let liveMeta = {
+    ratesDate: DATA.DEFAULT_RATES?.date || '2026-12-02',
+    ratesSource: DATA.DEFAULT_RATES?.source || 'ČNB / ECB',
+    fuelDate: DATA.FUEL_META?.date || '2026-11-30',
+    fuelSource: DATA.FUEL_META?.source || 'EK Weekly Oil Bulletin',
+    liveFetched: false
+  };
+
   function createDefaultState() {
+    const eurRate = DATA.DEFAULT_RATES?.EUR || 24.335;
+    const plnRate = DATA.DEFAULT_RATES?.PLN || 5.502;
+    const czPetrol = Number(((DATA.FUEL_PRICES.CZ.petrol95 || 1.576) * eurRate).toFixed(2));
+    const atPetrol = Number((DATA.FUEL_PRICES.AT.petrol95 || 1.531).toFixed(2));
     const def = {
       activeTab: 'trasa',
       tipMode: 'pois',
       rulesCountry: 'CZ',
       navIncludeReturn: false,
+      navAvoidCityCenters: true,
       editingStageId: null,
       tripName: 'Brno → Starigrad-Paklenica (Chorvatsko)',
       roundTrip: true,
       origin: { name: 'Brno', country: 'CZ', coords: [49.1951, 16.6068] },
       destination: { name: 'Starigrad-Paklenica', country: 'HR', coords: [44.2943, 15.4397] },
       viaPoints: [
-        { id: 'via_plitvice', name: 'Plitvická jezera', country: 'HR', coords: [44.8654, 15.5820], poiId: 'poi_plitvice' }
+        { id: 'via_plitvice', name: 'Plitvická jezera', country: 'HR', coords: [44.8654, 15.5820], poiId: 'poi_plitvice', isExplicitStop: true }
       ],
       countries: ['CZ', 'AT', 'SI', 'HR'],
       countriesManual: false,
@@ -62,11 +75,13 @@
       hasTrailer: false,
       withDog: false,
       withDrone: false,
-      fuelPriceCZK: 38.50,
-      fuelPriceEUR: 1.58,
+      fuelPriceCZK: czPetrol,
+      fuelPriceEUR: atPetrol,
+      fuelPricesManual: false,
       fuelCzRatio: 45,
-      rateEUR: 25.20,
-      ratePLN: 5.90,
+      rateEUR: Number(eurRate.toFixed(2)),
+      ratePLN: Number(plnRate.toFixed(2)),
+      ratesManual: false,
       hasCzAnnual: false,
       tunnelsRoundTrip: true,
       selectedTunnels: [],
@@ -112,7 +127,17 @@
         campFilters: { ...def.campFilters, ...(parsed.campFilters || {}) },
         budget: { ...def.budget, ...(parsed.budget || {}) }
       };
-      if (!Array.isArray(merged.stages) || merged.stages.length === 0) {
+      // Always refresh auto-managed FX & fuel prices from latest defaults unless user manually overrode them
+      if (!merged.ratesManual) {
+        merged.rateEUR = def.rateEUR;
+        merged.ratePLN = def.ratePLN;
+      }
+      if (!merged.fuelPricesManual) {
+        merged.fuelPriceCZK = def.fuelPriceCZK;
+        merged.fuelPriceEUR = def.fuelPriceEUR;
+      }
+      if (typeof merged.navAvoidCityCenters !== 'boolean') merged.navAvoidCityCenters = true;
+      if (!Array.isArray(parsed.stages) || parsed.stages.length === 0) {
         merged.stages = buildStagesFromRoute(merged);
       }
       return merged;
@@ -174,21 +199,72 @@
     return best;
   }
 
+  function airDistanceKm(a, b) {
+    if (!a || !b) return Infinity;
+    const toRad = d => (d * Math.PI) / 180;
+    const R = 6371;
+    const dLat = toRad(b[0] - a[0]);
+    const dLon = toRad(b[1] - a[1]);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+
   function resolvePlaceByName(text, fallbackCoords, fallbackCountry) {
-    if (Array.isArray(fallbackCoords) && fallbackCoords.length === 2) {
-      return { name: text, coords: fallbackCoords, country: fallbackCountry || findNearestPlace(fallbackCoords[0], fallbackCoords[1]).country };
-    }
     const norm = normalizeStr(text);
-    if (!norm) return { name: text, coords: null, country: fallbackCountry || 'CZ' };
-    const exact = SEARCH_CATALOG.find(p => normalizeStr(p.name) === norm || (p.aliases || []).some(a => normalizeStr(a) === norm));
-    if (exact) return { name: exact.name, coords: exact.coords, country: exact.country };
-    const partial = SEARCH_CATALOG.find(p =>
-      normalizeStr(p.name).includes(norm) ||
-      norm.includes(normalizeStr(p.name)) ||
-      (p.aliases || []).some(a => normalizeStr(a).includes(norm) || norm.includes(normalizeStr(a)))
-    );
-    if (partial) return { name: text, coords: partial.coords, country: partial.country };
-    return { name: text, coords: null, country: fallbackCountry || 'CZ' };
+    let catalogHit = null;
+    if (norm) {
+      catalogHit = SEARCH_CATALOG.find(p => normalizeStr(p.name) === norm || (p.aliases || []).some(a => normalizeStr(a) === norm)) ||
+        SEARCH_CATALOG.find(p =>
+          normalizeStr(p.name).includes(norm) ||
+          norm.includes(normalizeStr(p.name)) ||
+          (p.aliases || []).some(a => normalizeStr(a).includes(norm) || norm.includes(normalizeStr(a)))
+        );
+    }
+    if (Array.isArray(fallbackCoords) && fallbackCoords.length === 2) {
+      return {
+        name: text,
+        coords: fallbackCoords,
+        transitCoords: catalogHit ? catalogHit.transitCoords : null,
+        transitLabel: catalogHit ? catalogHit.transitLabel : null,
+        isExplicitStop: catalogHit ? catalogHit.isExplicitStop : false,
+        country: fallbackCountry || (catalogHit ? catalogHit.country : findNearestPlace(fallbackCoords[0], fallbackCoords[1]).country)
+      };
+    }
+    if (catalogHit) {
+      return {
+        name: catalogHit.name,
+        coords: catalogHit.coords,
+        transitCoords: catalogHit.transitCoords || null,
+        transitLabel: catalogHit.transitLabel || null,
+        isExplicitStop: Boolean(catalogHit.isExplicitStop),
+        country: catalogHit.country
+      };
+    }
+    return { name: text, coords: null, transitCoords: null, transitLabel: null, isExplicitStop: false, country: fallbackCountry || 'CZ' };
+  }
+
+  // Pick highway/bypass coords for intermediate transit cities when navAvoidCityCenters is enabled
+  function getEffectiveViaCoords(viaPt) {
+    if (!viaPt) return { coords: null, isBypass: false, bypassLabel: null };
+    const resolved = resolvePlaceByName(viaPt.name, viaPt.coords, viaPt.country);
+    const explicitStop = Boolean(viaPt.poiId || viaPt.restId || viaPt.isExplicitStop || resolved.isExplicitStop);
+    if (state.navAvoidCityCenters && !explicitStop) {
+      if (viaPt.transitCoords || resolved.transitCoords) {
+        return {
+          coords: viaPt.transitCoords || resolved.transitCoords,
+          isBypass: true,
+          bypassLabel: viaPt.transitLabel || resolved.transitLabel || 'obchvat'
+        };
+      }
+      if (viaPt.roadCoords) {
+        return {
+          coords: viaPt.roadCoords,
+          isBypass: true,
+          bypassLabel: viaPt.roadLabel || 'na hlavní trase'
+        };
+      }
+    }
+    return { coords: viaPt.coords || resolved.coords, isBypass: false, bypassLabel: null };
   }
 
   // Automatically infer countries along Origin -> Via Points -> Destination
@@ -215,10 +291,19 @@
 
   function buildStagesFromRoute(stObj) {
     const speed = stObj.avgSpeed || 90;
+    const viaNorm = (stObj.viaPoints || []).filter(v => v && v.name && v.name.trim()).map(v => {
+      const resolved = resolvePlaceByName(v.name, v.coords, v.country);
+      const explicitStop = Boolean(v.poiId || v.restId || v.isExplicitStop || resolved.isExplicitStop);
+      const useBypass = (stObj.navAvoidCityCenters !== false) && !explicitStop;
+      const effCoords = useBypass
+        ? (v.transitCoords || resolved.transitCoords || v.roadCoords || v.coords || resolved.coords)
+        : (v.coords || resolved.coords);
+      return { ...v, effCoords, explicitStop };
+    });
     const pts = [
-      stObj.origin,
-      ...(stObj.viaPoints || []).filter(v => v && v.name && v.name.trim()),
-      stObj.destination
+      stObj.origin ? { ...stObj.origin, effCoords: stObj.origin.coords, isEndpoint: true } : null,
+      ...viaNorm,
+      stObj.destination ? { ...stObj.destination, effCoords: stObj.destination.coords, isEndpoint: true } : null
     ].filter(p => p && p.name && p.name.trim());
 
     if (pts.length < 2) return [];
@@ -226,14 +311,16 @@
     const stages = [];
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1];
-      const km = estimateRoadKm(a.coords, b.coords);
+      const km = estimateRoadKm(a.effCoords, b.effCoords);
       const isLastLeg = i === pts.length - 2;
       stages.push({
         id: `st_auto_${i + 1}`,
         from: a.name,
         to: b.name,
-        fromCoords: a.coords || null,
-        toCoords: b.coords || null,
+        fromCoords: a.effCoords || null,
+        toCoords: b.effCoords || null,
+        fromIsVia: !a.isEndpoint && !a.explicitStop,
+        toIsVia: !b.isEndpoint && !b.explicitStop,
         km,
         speed: km < 120 ? Math.min(speed, 75) : speed,
         poiId: b.poiId || null,
@@ -244,13 +331,13 @@
 
     if (stObj.roundTrip) {
       const first = pts[0], last = pts[pts.length - 1];
-      const retKm = estimateRoadKm(last.coords, first.coords);
+      const retKm = estimateRoadKm(last.effCoords, first.effCoords);
       stages.push({
         id: 'st_auto_return',
         from: last.name,
         to: `${first.name} (zpáteční cesta)`,
-        fromCoords: last.coords || null,
-        toCoords: first.coords || null,
+        fromCoords: last.effCoords || null,
+        toCoords: first.effCoords || null,
         km: retKm,
         speed,
         isReturn: true,
@@ -260,9 +347,57 @@
     return stages;
   }
 
+  // Snap custom online via-points (without hardcoded transitCoords) onto the main highway corridor via OSRM
+  function snapViaPointsToRoadCorridorOnline() {
+    if (!state.navAvoidCityCenters || typeof fetch !== 'function') return;
+    if (!state.origin?.coords || !state.destination?.coords) return;
+
+    const candidates = state.viaPoints.filter(v => {
+      if (!v || !v.coords || v.poiId || v.restId || v.isExplicitStop) return false;
+      const res = resolvePlaceByName(v.name, v.coords, v.country);
+      if (res.isExplicitStop || v.transitCoords || res.transitCoords || v.roadCoords) return false;
+      return true;
+    });
+    if (!candidates.length) return;
+
+    // Fetch direct highway route from origin to destination to see if any via-town lies along the corridor
+    const o = state.origin.coords, d = state.destination.coords;
+    fetch(`https://router.project-osrm.org/route/v1/driving/${o[1].toFixed(5)},${o[0].toFixed(5)};${d[1].toFixed(5)},${d[0].toFixed(5)}?overview=full&geometries=geojson`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        const line = data?.routes?.[0]?.geometry?.coordinates;
+        if (!Array.isArray(line) || line.length < 2) return;
+        let updated = false;
+        candidates.forEach(v => {
+          let bestPt = null, bestKm = Infinity;
+          for (let i = 0; i < line.length; i++) {
+            const pt = [line[i][1], line[i][0]];
+            const dist = airDistanceKm(v.coords, pt);
+            if (dist < bestKm) { bestKm = dist; bestPt = pt; }
+          }
+          // If the main highway passes within 18 km of the town center, keep the waypoint ON that highway!
+          if (bestPt && bestKm <= 18 && bestKm >= 0.4) {
+            v.roadCoords = bestPt;
+            v.roadLabel = `na tahu (${bestKm.toFixed(1)} km od centra)`;
+            updated = true;
+          }
+        });
+        if (updated) {
+          state.stages = buildStagesFromRoute(state);
+          updateAll();
+        }
+      })
+      .catch(() => {});
+  }
+
   // Optional live OSRM road distance upgrade (fails silently if offline or CSP-restricted)
   function tryRefineRoadDistancesOnline() {
-    const pts = [state.origin, ...state.viaPoints.filter(v => v.coords), state.destination].filter(p => p && p.coords);
+    const viaPts = state.viaPoints.map(v => ({ ...v, eff: getEffectiveViaCoords(v).coords })).filter(v => v.eff);
+    const pts = [
+      state.origin?.coords ? { coords: state.origin.coords } : null,
+      ...viaPts.map(v => ({ coords: v.eff })),
+      state.destination?.coords ? { coords: state.destination.coords } : null
+    ].filter(Boolean);
     if (pts.length < 2 || typeof fetch !== 'function') return;
     const coordStr = pts.map(p => `${p.coords[1].toFixed(5)},${p.coords[0].toFixed(5)}`).join(';');
     fetch(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=false`)
@@ -279,13 +414,117 @@
           const retStage = state.stages.find(s => s.isReturn);
           const totalOut = legs.reduce((s, l) => s + l.distance, 0) / 1000;
           if (retStage && totalOut > 0) {
-            // Direct return is usually slightly shorter than outbound with detours
             retStage.km = Math.max(10, Math.round(estimateRoadKm(state.destination.coords, state.origin.coords)));
           }
         }
         updateAll({ skipStagesRebuild: false });
       })
       .catch(() => { /* offline / sandbox fallback already active */ });
+    snapViaPointsToRoadCorridorOnline();
+  }
+
+  // =========================================================================
+  // LIVE AUTO-SYNC: KURZY MĚN (ECB/ČNB) & CENY PHM (live-data.json)
+  // =========================================================================
+  function syncAutoFuelInputsFromData() {
+    if (state.fuelPricesManual) return;
+    const fType = state.fuelType || 'petrol95';
+    const rate = Math.max(1, Number(state.rateEUR) || 24.34);
+    const czEur = DATA.FUEL_PRICES.CZ?.[fType] || 1.576;
+    state.fuelPriceCZK = Number((czEur * rate).toFixed(2));
+    const foreignCodes = state.countries.filter(c => c !== 'CZ' && DATA.FUEL_PRICES[c]);
+    if (foreignCodes.length) {
+      const cheapestForeign = Math.min(...foreignCodes.map(c => DATA.FUEL_PRICES[c][fType]));
+      state.fuelPriceEUR = Number(cheapestForeign.toFixed(2));
+    }
+  }
+
+  function formatIsoDateCs(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso || '';
+    const [y, m, d] = iso.slice(0, 10).split('-');
+    return `${Number(d)}. ${Number(m)}. ${y}`;
+  }
+
+  function fetchLiveRatesAndFuel(manualTrigger = false) {
+    if (typeof fetch !== 'function') return;
+    if (manualTrigger) {
+      state.ratesManual = false;
+      state.fuelPricesManual = false;
+    }
+
+    const hourBucket = Math.floor(Date.now() / (1000 * 60 * 30));
+    const liveJsonPromise = fetch(`./live-data.json?v=${hourBucket}`)
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => null);
+
+    const ecbPromise = fetch('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=CZK,PLN')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (d && d.rates && d.rates.CZK && d.rates.PLN) {
+          return {
+            EUR: Number(d.rates.CZK),
+            PLN: Number(d.rates.CZK) / Number(d.rates.PLN),
+            date: d.date,
+            source: 'ECB (živý kurz)'
+          };
+        }
+        return null;
+      })
+      .catch(() =>
+        fetch('https://open.er-api.com/v6/latest/EUR')
+          .then(r => (r.ok ? r.json() : null))
+          .then(d => {
+            if (d && d.rates && d.rates.CZK && d.rates.PLN) {
+              return {
+                EUR: Number(d.rates.CZK),
+                PLN: Number(d.rates.CZK) / Number(d.rates.PLN),
+                date: new Date().toISOString().slice(0, 10),
+                source: 'FX API (živý kurz)'
+              };
+            }
+            return null;
+          })
+          .catch(() => null)
+      );
+
+    Promise.all([liveJsonPromise, ecbPromise]).then(([liveJson, ecbRates]) => {
+      let didUpdate = false;
+
+      if (liveJson && liveJson.fuelPrices) {
+        Object.entries(liveJson.fuelPrices).forEach(([cc, vals]) => {
+          if (DATA.FUEL_PRICES[cc] && vals) {
+            if (vals.petrol95 > 0.4) DATA.FUEL_PRICES[cc].petrol95 = Number(vals.petrol95);
+            if (vals.diesel > 0.4) DATA.FUEL_PRICES[cc].diesel = Number(vals.diesel);
+            if (vals.lpg > 0.3) DATA.FUEL_PRICES[cc].lpg = Number(vals.lpg);
+          }
+        });
+        if (liveJson.fuelDate) liveMeta.fuelDate = liveJson.fuelDate;
+        if (liveJson.fuelSource) liveMeta.fuelSource = liveJson.fuelSource;
+        didUpdate = true;
+      }
+
+      const bestRates = ecbRates || (liveJson && liveJson.rates ? liveJson.rates : null);
+      if (bestRates && bestRates.EUR > 15 && bestRates.EUR < 40 && bestRates.PLN > 2 && bestRates.PLN < 12) {
+        if (!state.ratesManual) {
+          state.rateEUR = Number(bestRates.EUR.toFixed(2));
+          state.ratePLN = Number(bestRates.PLN.toFixed(2));
+        }
+        liveMeta.ratesDate = bestRates.date || liveMeta.ratesDate;
+        liveMeta.ratesSource = bestRates.source || liveMeta.ratesSource;
+        liveMeta.liveFetched = true;
+        didUpdate = true;
+      }
+
+      if (didUpdate) {
+        syncAutoFuelInputsFromData();
+        updateAll();
+        if (manualTrigger) {
+          showToast(`✓ Kurzy (${fmtNum(state.rateEUR, 2)} Kč/€, ${fmtNum(state.ratePLN, 2)} Kč/PLN) i ceny PHM aktualizovány.`);
+        }
+      } else if (manualTrigger) {
+        showToast('Offline režim – použity vestavěné aktuální kurzy a ceny PHM.');
+      }
+    });
   }
 
   function syncRouteAndRebuild(keepManualCountries = false) {
@@ -293,6 +532,7 @@
       state.countries = inferCountriesForRoute(state);
       state.countriesManual = false;
     }
+    syncAutoFuelInputsFromData();
     state.stages = buildStagesFromRoute(state);
     state.tripName = `${state.origin.name || 'Start'} → ${state.destination.name || 'Cíl'}`;
     updateAll();
@@ -488,24 +728,56 @@
 
   function collectRoutePoints(includeReturn) {
     const pts = [];
-    const pushPt = (label, coords) => {
+    const pushPt = (label, coords, opts = {}) => {
       const clean = cleanPlaceLabel(label);
       if (!clean) return;
-      const res = resolvePlaceByName(clean, coords).coords;
+      const resolved = resolvePlaceByName(clean, coords);
+      let finalCoords = coords || resolved.coords;
+      let isBypass = false;
+      let bypassLabel = null;
+
+      // For intermediate waypoints (not start & not final destination), keep transit cities ON the highway/bypass!
+      if (opts.isIntermediate && state.navAvoidCityCenters && !opts.isExplicitStop && !resolved.isExplicitStop) {
+        if (opts.transitCoords || resolved.transitCoords) {
+          finalCoords = opts.transitCoords || resolved.transitCoords;
+          isBypass = true;
+          bypassLabel = opts.transitLabel || resolved.transitLabel || 'obchvat';
+        } else if (opts.roadCoords) {
+          finalCoords = opts.roadCoords;
+          isBypass = true;
+          bypassLabel = opts.roadLabel || 'na hlavní trase';
+        }
+      }
+
       const prev = pts[pts.length - 1];
       if (prev) {
-        if (res && prev.coords && Math.abs(res[0] - prev.coords[0]) < 0.005 && Math.abs(res[1] - prev.coords[1]) < 0.005) return;
+        if (finalCoords && prev.coords && Math.abs(finalCoords[0] - prev.coords[0]) < 0.005 && Math.abs(finalCoords[1] - prev.coords[1]) < 0.005) return;
         if (normalizeStr(prev.label) === normalizeStr(clean)) return;
       }
-      pts.push({ label: clean, coords: res });
+      pts.push({ label: clean, coords: finalCoords, isBypass, bypassLabel });
     };
 
     const stList = includeReturn
       ? state.stages
       : state.stages.filter((s, idx) => !(s.isReturn || (idx === state.stages.length - 1 && state.stages.length > 1 && /zpáteční|návrat/i.test(`${s.to} ${s.note}`))));
-    (stList.length ? stList : state.stages).forEach((st, idx) => {
-      if (idx === 0 && !/zajížďka/i.test(st.from)) pushPt(st.from, st.fromCoords);
-      pushPt(st.to, st.toCoords);
+    const activeStages = stList.length ? stList : state.stages;
+    activeStages.forEach((st, idx) => {
+      const isFirst = idx === 0;
+      const isLast = idx === activeStages.length - 1;
+      if (isFirst && !/zajížďka/i.test(st.from)) {
+        pushPt(st.from, st.fromCoords, { isIntermediate: false });
+      }
+      const matchedVia = state.viaPoints.find(v => normalizeStr(v.name) === normalizeStr(cleanPlaceLabel(st.to)));
+      const isReturnEnd = Boolean(st.isReturn);
+      const isIntermediate = !isLast && !isReturnEnd;
+      pushPt(st.to, matchedVia ? matchedVia.coords : st.toCoords, {
+        isIntermediate,
+        isExplicitStop: Boolean(st.poiId || st.restId || (matchedVia && (matchedVia.poiId || matchedVia.restId || matchedVia.isExplicitStop))),
+        transitCoords: matchedVia?.transitCoords || null,
+        transitLabel: matchedVia?.transitLabel || null,
+        roadCoords: matchedVia?.roadCoords || null,
+        roadLabel: matchedVia?.roadLabel || null
+      });
     });
     return pts;
   }
@@ -724,21 +996,25 @@
 
   function renderViaList() {
     const viaContainer = document.getElementById('via-list');
-    viaContainer.innerHTML = state.viaPoints.map((v, idx) => `
-      <div class="place-row" data-via-row="${v.id}">
-        <span class="place-dot via" title="Cestovat přes"></span>
-        <div class="autocomplete-wrap">
-          <input type="text" class="ac-input" id="via-inp-${v.id}" data-via-id="${v.id}" value="${escapeHtml(v.name)}" placeholder="Cestovat přes… (město, soutěska, městečko)" autocomplete="off" />
-          <span class="ac-country-pill">${escapeHtml(v.country || '?')}</span>
-          <div class="ac-dropdown" id="ac-via-${v.id}" role="listbox"></div>
+    viaContainer.innerHTML = state.viaPoints.map((v, idx) => {
+      const eff = getEffectiveViaCoords(v);
+      const pillText = eff.isBypass ? `${v.country || '?'} · obchvat` : (v.country || '?');
+      return `
+        <div class="place-row" data-via-row="${v.id}">
+          <span class="place-dot via" title="${eff.isBypass ? escapeHtml(`Průjezd po obchvatu (${eff.bypassLabel})`) : 'Cestovat přes'}"></span>
+          <div class="autocomplete-wrap">
+            <input type="text" class="ac-input ${eff.isBypass ? 'has-bypass-pill' : ''}" id="via-inp-${v.id}" data-via-id="${v.id}" value="${escapeHtml(v.name)}" placeholder="Cestovat přes… (město, soutěska, městečko)" autocomplete="off" />
+            <span class="ac-country-pill ${eff.isBypass ? 'is-bypass' : ''}" title="${eff.isBypass ? escapeHtml(eff.bypassLabel) : ''}">${escapeHtml(pillText)}</span>
+            <div class="ac-dropdown" id="ac-via-${v.id}" role="listbox"></div>
+          </div>
+          <div style="display:flex;gap:4px;">
+            ${idx > 0 ? `<button type="button" class="btn btn-xs" data-via-move="up" data-idx="${idx}" aria-label="Nahoru">↑</button>` : ''}
+            ${idx < state.viaPoints.length - 1 ? `<button type="button" class="btn btn-xs" data-via-move="down" data-idx="${idx}" aria-label="Dolů">↓</button>` : ''}
+            <button type="button" class="btn btn-xs btn-danger-ghost" data-via-remove="${v.id}" aria-label="Odebrat">×</button>
+          </div>
         </div>
-        <div style="display:flex;gap:4px;">
-          ${idx > 0 ? `<button type="button" class="btn btn-xs" data-via-move="up" data-idx="${idx}" aria-label="Nahoru">↑</button>` : ''}
-          ${idx < state.viaPoints.length - 1 ? `<button type="button" class="btn btn-xs" data-via-move="down" data-idx="${idx}" aria-label="Dolů">↓</button>` : ''}
-          <button type="button" class="btn btn-xs btn-danger-ghost" data-via-remove="${v.id}" aria-label="Odebrat">×</button>
-        </div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
 
     // Attach autocomplete to every via input
     state.viaPoints.forEach(v => {
@@ -749,6 +1025,11 @@
         v.name = picked.name;
         v.country = picked.country;
         v.coords = picked.coords;
+        v.transitCoords = picked.transitCoords || null;
+        v.transitLabel = picked.transitLabel || null;
+        v.isExplicitStop = Boolean(picked.isExplicitStop);
+        v.roadCoords = null;
+        v.roadLabel = null;
         inp.value = picked.name;
         syncRouteAndRebuild(false);
       });
@@ -757,6 +1038,11 @@
         v.name = inp.value.trim();
         v.coords = res.coords;
         v.country = res.country;
+        v.transitCoords = res.transitCoords || null;
+        v.transitLabel = res.transitLabel || null;
+        v.isExplicitStop = Boolean(res.isExplicitStop);
+        v.roadCoords = null;
+        v.roadLabel = null;
         syncRouteAndRebuild(false);
       });
     });
@@ -771,7 +1057,14 @@
     });
 
     document.getElementById('fuel-advisor-sub').textContent = `${fuelNames[state.fuelType]} · nádrž ${advice.tank} l · bezpečný dojezd cca ${fmtNum(advice.safeRangeKm)} km (max. ${fmtNum(advice.fullRangeKm)} km).`;
-    document.getElementById('fuel-rate-hint').textContent = `${fmtNum(m.rates.EUR, 2)} Kč/€`;
+    const metaEl = document.getElementById('fuel-live-meta');
+    if (metaEl) {
+      metaEl.innerHTML = `${liveMeta.liveFetched ? '✓ Živá data' : 'Aktuální data'}: kurzy <strong class="mono">${fmtNum(m.rates.EUR, 2)} Kč/€</strong> (${escapeHtml(liveMeta.ratesSource)}, ${escapeHtml(formatIsoDateCs(liveMeta.ratesDate))}) · PHM ${escapeHtml(formatIsoDateCs(liveMeta.fuelDate))}.`;
+    }
+    const advStatusEl = document.getElementById('live-rates-status');
+    if (advStatusEl) {
+      advStatusEl.innerHTML = `${state.ratesManual || state.fuelPricesManual ? 'Částečně ručně upraveno' : '✓ Automaticky aktualizováno'} · <span class="mono">${fmtNum(m.rates.EUR, 2)} Kč/€ · ${fmtNum(m.rates.PLN, 2)} Kč/PLN</span> (${escapeHtml(liveMeta.ratesSource)}, ${escapeHtml(formatIsoDateCs(liveMeta.ratesDate))})`;
+    }
 
     document.getElementById('refuel-plan-box').innerHTML = advice.steps.map(s => `
       <div class="refuel-step">
@@ -857,9 +1150,11 @@
 
     document.getElementById('ratio-cz-label').textContent = `${state.fuelCzRatio} % tankování v ČR`;
     document.getElementById('ratio-abroad-label').textContent = `${100 - state.fuelCzRatio} % v zahraničí`;
-    document.getElementById('adv-summary-text').textContent = `${fmtNum(state.consumption, 1)} l · nádrž ${state.tankLiters} l · ${fmtNum(state.fuelPriceCZK, 2)} Kč`;
+    document.getElementById('adv-summary-text').textContent = `${fmtNum(state.consumption, 1)} l · nádrž ${state.tankLiters} l · ${fmtNum(state.fuelPriceCZK, 2)} Kč · ${fmtNum(state.rateEUR, 2)} Kč/€`;
 
     // Navigation export URLs
+    const bypassChk = document.getElementById('chk-nav-bypass');
+    if (bypassChk) bypassChk.checked = state.navAvoidCityCenters;
     document.getElementById('chk-nav-roundtrip').checked = state.navIncludeReturn;
     const pts = collectRoutePoints(state.navIncludeReturn);
     const mUrl = buildMapyRouteUrl(pts), gUrl = buildGoogleRouteUrl(pts);
@@ -868,15 +1163,15 @@
     document.getElementById('modal-link-mapy').href = mUrl;
     document.getElementById('modal-link-gmaps').href = gUrl;
     document.getElementById('nav-export-subtitle').textContent = pts.length
-      ? `Trasa (${pts.length} bodů): ${pts.map(p => p.label).join(' → ')}`
+      ? `Trasa (${pts.length} bodů): ${pts.map(p => p.isBypass ? `${p.label} (${p.bypassLabel})` : p.label).join(' → ')}`
       : 'Zadejte start a cíl pro export do navigace.';
-    document.getElementById('nav-modal-summary').textContent = `${pts.length} bodů · ${state.navIncludeReturn ? 'tam i zpět' : 'cesta tam vč. zastávek'}`;
+    document.getElementById('nav-modal-summary').textContent = `${pts.length} bodů · ${state.navAvoidCityCenters ? 'průjezdy po obchvatu' : 'přesná centra'} · ${state.navIncludeReturn ? 'tam i zpět' : 'cesta tam'}`;
 
     const wStops = pts.slice(1);
     document.getElementById('modal-waze-stops').innerHTML = wStops.length
       ? wStops.map((pt, i) => `
           <div class="waze-stop-row">
-            <div><span class="stage-num" style="margin-right:6px;">${String(i + 1).padStart(2, '0')}</span><strong>${escapeHtml(pt.label)}</strong></div>
+            <div><span class="stage-num" style="margin-right:6px;">${String(i + 1).padStart(2, '0')}</span><strong>${escapeHtml(pt.label)}</strong>${pt.isBypass ? ` <span class="tag tag-forest" style="margin-left:4px;">${escapeHtml(pt.bypassLabel)}</span>` : ''}</div>
             <a href="${buildWazePointUrl(pt.label, pt.coords)}" target="_blank" rel="noopener" class="btn btn-xs nav-btn-waze">Waze →</a>
           </div>
         `).join('')
@@ -1453,10 +1748,16 @@
     document.querySelectorAll('[data-fuel-type]').forEach(btn => {
       btn.addEventListener('click', () => {
         state.fuelType = btn.dataset.fuelType;
-        renderFuelAdvisor(computeMetrics());
-        persistCurrentState();
+        state.fuelPricesManual = false;
+        syncAutoFuelInputsFromData();
+        updateAll();
       });
     });
+
+    const btnRefreshLive = document.getElementById('btn-refresh-live-data');
+    if (btnRefreshLive) btnRefreshLive.addEventListener('click', () => fetchLiveRatesAndFuel(true));
+    const btnFuelRefresh = document.getElementById('btn-fuel-refresh');
+    if (btnFuelRefresh) btnFuelRefresh.addEventListener('click', () => fetchLiveRatesAndFuel(true));
 
     document.getElementById('btn-sync-fuel-budget').addEventListener('click', () => {
       const m = computeMetrics();
@@ -1465,6 +1766,7 @@
       state.fuelPriceCZK = Number(czPrice.toFixed(2));
       state.fuelPriceEUR = Number(adv.bestForeign.eur.toFixed(2));
       state.fuelCzRatio = adv.cheapest.code === 'CZ' ? 50 : 35;
+      state.fuelPricesManual = false;
       updateAll();
       showToast(`✓ Ceny (${state.fuelPriceCZK.toFixed(2)} Kč/l ČR, ${state.fuelPriceEUR.toFixed(2)} €/l zahr.) propsány do rozpočtu!`);
     });
@@ -1480,6 +1782,15 @@
     document.getElementById('btn-download-gpx').addEventListener('click', downloadGpxFile);
     document.getElementById('modal-btn-gpx').addEventListener('click', downloadGpxFile);
     document.getElementById('chk-nav-roundtrip').addEventListener('change', e => { state.navIncludeReturn = e.target.checked; updateAll(); });
+    const chkBypass = document.getElementById('chk-nav-bypass');
+    if (chkBypass) {
+      chkBypass.addEventListener('change', e => {
+        state.navAvoidCityCenters = e.target.checked;
+        state.stages = buildStagesFromRoute(state);
+        updateAll();
+        if (state.navAvoidCityCenters) snapViaPointsToRoadCorridorOnline();
+      });
+    }
 
     // Country chain manual override
     const chainEl = document.getElementById('route-chain');
@@ -1532,11 +1843,11 @@
     document.getElementById('chk-trailer').addEventListener('change', e => { state.hasTrailer = e.target.checked; updateAll(); });
     document.getElementById('chk-dog').addEventListener('change', e => { state.withDog = e.target.checked; updateAll(); if (state.withDog) showToast('Zapnut filtr „Pes povolen“ a pravidla pro psy.'); });
     document.getElementById('chk-drone').addEventListener('change', e => { state.withDrone = e.target.checked; updateAll(); if (state.withDrone) showToast('Přidána pravidla pro drony.'); });
-    document.getElementById('input-fuel-czk').addEventListener('input', e => { state.fuelPriceCZK = Math.max(0, Number(e.target.value) || 0); updateAll({ skipStagesRebuild: true }); });
-    document.getElementById('input-fuel-eur').addEventListener('input', e => { state.fuelPriceEUR = Math.max(0, Number(e.target.value) || 0); updateAll({ skipStagesRebuild: true }); });
+    document.getElementById('input-fuel-czk').addEventListener('input', e => { state.fuelPriceCZK = Math.max(0, Number(e.target.value) || 0); state.fuelPricesManual = true; updateAll({ skipStagesRebuild: true }); });
+    document.getElementById('input-fuel-eur').addEventListener('input', e => { state.fuelPriceEUR = Math.max(0, Number(e.target.value) || 0); state.fuelPricesManual = true; updateAll({ skipStagesRebuild: true }); });
     document.getElementById('input-fuel-ratio').addEventListener('input', e => { state.fuelCzRatio = Number(e.target.value) || 0; updateAll({ skipStagesRebuild: true }); });
-    document.getElementById('input-rate-eur').addEventListener('input', e => { state.rateEUR = Math.max(1, Number(e.target.value) || 25.2); updateAll({ skipStagesRebuild: true }); });
-    document.getElementById('input-rate-pln').addEventListener('input', e => { state.ratePLN = Math.max(0.5, Number(e.target.value) || 5.9); updateAll({ skipStagesRebuild: true }); });
+    document.getElementById('input-rate-eur').addEventListener('input', e => { state.rateEUR = Math.max(1, Number(e.target.value) || 24.34); state.ratesManual = true; updateAll({ skipStagesRebuild: true }); });
+    document.getElementById('input-rate-pln').addEventListener('input', e => { state.ratePLN = Math.max(0.5, Number(e.target.value) || 5.50); state.ratesManual = true; updateAll({ skipStagesRebuild: true }); });
 
     // Stages manual editing
     const stEl = document.getElementById('stages-timeline');
@@ -1579,7 +1890,7 @@
           syncRouteAndRebuild(state.countriesManual);
           showToast(`Odebráno z trasy: ${poi.name}`);
         } else {
-          state.viaPoints.push({ id: `via_${Date.now()}`, name: poi.name, country: poi.country, coords: poi.coords, poiId: poi.id, note: `Tip po cestě (${poi.corridor})` });
+          state.viaPoints.push({ id: `via_${Date.now()}`, name: poi.name, country: poi.country, coords: poi.coords, poiId: poi.id, isExplicitStop: true, note: `Tip po cestě (${poi.corridor})` });
           syncRouteAndRebuild(state.countriesManual);
           showToast(`✓ Přidáno do „Cestovat přes“: ${poi.name}`);
         }
@@ -1596,7 +1907,7 @@
         } else {
           state.selectedRestaurants.push(rest.id);
           if (rest.type === 'on_way') {
-            state.viaPoints.push({ id: `via_${Date.now()}`, name: rest.name, country: rest.country, coords: rest.coords, restId: rest.id, note: `Oběd/pauza: ${rest.dish}` });
+            state.viaPoints.push({ id: `via_${Date.now()}`, name: rest.name, country: rest.country, coords: rest.coords, restId: rest.id, isExplicitStop: true, note: `Oběd/pauza: ${rest.dish}` });
             syncRouteAndRebuild(state.countriesManual);
           } else {
             updateAll();
@@ -1638,7 +1949,7 @@
       if (i !== -1) savedTrips[i] = entry; else savedTrips.unshift(entry);
       persistSavedTrips(); renderSavedTripsList(); showToast(`Cesta „${name}“ uložena.`);
     });
-    document.getElementById('btn-reset-trip').addEventListener('click', () => { state = createDefaultState(); updateAll(); switchTab('trasa'); showToast('Obnovena výchozí ukázková trasa.'); });
+    document.getElementById('btn-reset-trip').addEventListener('click', () => { state = createDefaultState(); updateAll(); fetchLiveRatesAndFuel(false); switchTab('trasa'); showToast('Obnovena výchozí ukázková trasa.'); });
     document.getElementById('saved-trips-list').addEventListener('click', e => {
       const lb = e.target.closest('[data-load-trip]');
       if (lb) {
@@ -1656,5 +1967,6 @@
     bindEvents();
     switchTab(state.activeTab || 'trasa');
     updateAll();
+    fetchLiveRatesAndFuel(false);
   });
 })();

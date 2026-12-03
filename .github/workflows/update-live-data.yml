@@ -1,0 +1,32 @@
+name: Aktualizace kurzů měn a cen PHM
+
+on:
+  schedule:
+    # Každý den v 07:15 UTC (cca 08:15 / 09:15 CET)
+    - cron: '15 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-live-data:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch latest FX rates & EU fuel prices
+        run: python3 scripts/update-live-data.py
+
+      - name: Commit & push if changed
+        run: |
+          git config user.name "RoadTripnik Bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet live-data.json; then
+            git add live-data.json
+            git commit -m "chore: automatická aktualizace kurzů měn a cen PHM ($(date +%Y-%m-%d))"
+            git push
+          else
+            echo "live-data.json je aktuální, žádná změna."
+          fi

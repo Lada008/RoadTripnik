@@ -217,9 +217,13 @@
         <details class="accordion" id="acc-advanced">
           <summary>
             <span>Spotřeba, nádrž, ceny paliva a kurzy</span>
-            <span class="mono" style="font-size:0.76rem;" id="adv-summary-text">6,5 l · nádrž 55 l · 36,50 Kč</span>
+            <span class="mono" style="font-size:0.76rem;" id="adv-summary-text">6,5 l · nádrž 55 l · 38,35 Kč</span>
           </summary>
           <div class="accordion-body">
+            <div style="grid-column:span 2;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 10px;background:var(--bg-inset);border:1px solid var(--border);border-radius:var(--radius-sm);">
+              <span class="hint" id="live-rates-status">Kurzy měn a ceny PHM se aktualizují automaticky (ČNB/ECB + EK).</span>
+              <button type="button" class="btn btn-xs btn-forest-soft" id="btn-refresh-live-data">↻ Aktualizovat kurzy a PHM</button>
+            </div>
             <div>
               <label class="section-label" for="input-consumption">Spotřeba (l/100 km)</label>
               <input type="number" id="input-consumption" min="1" max="35" step="0.1" value="6.5" />
@@ -236,27 +240,27 @@
               </div>
             </div>
             <div>
-              <label class="section-label" for="input-fuel-czk">Palivo ČR (CZK/l)</label>
-              <input type="number" id="input-fuel-czk" min="10" max="100" step="0.1" value="36.50" />
+              <label class="section-label" for="input-fuel-czk">Palivo ČR (CZK/l) – auto</label>
+              <input type="number" id="input-fuel-czk" min="10" max="100" step="0.1" value="38.35" />
             </div>
             <div>
-              <label class="section-label" for="input-fuel-eur">Palivo zahraničí (EUR/l)</label>
-              <input type="number" id="input-fuel-eur" min="0.5" max="5" step="0.01" value="1.65" />
+              <label class="section-label" for="input-fuel-eur">Palivo zahraničí (EUR/l) – auto</label>
+              <input type="number" id="input-fuel-eur" min="0.5" max="5" step="0.01" value="1.53" />
             </div>
             <div>
-              <label class="section-label" for="input-rate-eur">Kurz EUR / CZK</label>
-              <input type="number" id="input-rate-eur" min="15" max="40" step="0.05" value="25.20" />
+              <label class="section-label" for="input-rate-eur">Kurz EUR / CZK – auto</label>
+              <input type="number" id="input-rate-eur" min="15" max="40" step="0.01" value="24.34" />
             </div>
             <div>
-              <label class="section-label" for="input-rate-pln">Kurz PLN / CZK</label>
-              <input type="number" id="input-rate-pln" min="2" max="15" step="0.05" value="5.90" />
+              <label class="section-label" for="input-rate-pln">Kurz PLN / CZK – auto</label>
+              <input type="number" id="input-rate-pln" min="2" max="15" step="0.01" value="5.50" />
             </div>
             <div style="grid-column:span 2;">
               <div style="display:flex;justify-content:space-between;font-size:0.78rem;font-weight:600;margin-bottom:5px;">
-                <span class="mono" style="color:var(--accent-forest);" id="ratio-cz-label">40 % tankování v ČR</span>
-                <span class="mono" style="color:var(--accent-terra);" id="ratio-abroad-label">60 % v zahraničí</span>
+                <span class="mono" style="color:var(--accent-forest);" id="ratio-cz-label">45 % tankování v ČR</span>
+                <span class="mono" style="color:var(--accent-terra);" id="ratio-abroad-label">55 % v zahraničí</span>
               </div>
-              <input type="range" id="input-fuel-ratio" min="0" max="100" step="5" value="40" aria-label="Poměr tankování ČR vs zahraničí" />
+              <input type="range" id="input-fuel-ratio" min="0" max="100" step="5" value="45" aria-label="Poměr tankování ČR vs zahraničí" />
             </div>
           </div>
         </details>
@@ -267,12 +271,18 @@
         <div class="nav-export-top">
           <div>
             <h2 class="card-title">Otevřít trasu v navigaci</h2>
-            <p class="card-desc" id="nav-export-subtitle">Přenese celou cestu včetně všech vašich zastávek přímo do mobilní aplikace nebo prohlížeče.</p>
+            <p class="card-desc" id="nav-export-subtitle">Přenese celou cestu včetně průjezdních bodů po obchvatech a zastávek přímo do mobilní aplikace.</p>
           </div>
-          <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.8rem;font-weight:600;color:var(--text-secondary);cursor:pointer;">
-            <input type="checkbox" id="chk-nav-roundtrip" style="width:16px;height:16px;accent-color:var(--accent-forest);" />
-            Včetně zpáteční cesty
-          </label>
+          <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-start;">
+            <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.8rem;font-weight:600;color:var(--accent-forest);cursor:pointer;">
+              <input type="checkbox" id="chk-nav-bypass" checked style="width:16px;height:16px;accent-color:var(--accent-forest);" />
+              Průjezdní města vést po obchvatu / dálnici (ne do center)
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.8rem;font-weight:600;color:var(--text-secondary);cursor:pointer;">
+              <input type="checkbox" id="chk-nav-roundtrip" style="width:16px;height:16px;accent-color:var(--accent-forest);" />
+              Včetně zpáteční cesty
+            </label>
+          </div>
         </div>
 
         <div class="nav-export-buttons">
@@ -313,8 +323,11 @@
         <div class="fuel-price-rows" id="fuel-price-rows"></div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-          <span class="hint">Zdroj orientačních cen: EK Weekly Oil Bulletin (přepočet kurzem <span class="mono" id="fuel-rate-hint">25,20 Kč/€</span>).</span>
-          <button type="button" class="btn btn-sm btn-forest-soft" id="btn-sync-fuel-budget">Použít tyto ceny PHM v rozpočtu</button>
+          <span class="hint" id="fuel-live-meta">Automaticky aktualizováno (<span class="mono" id="fuel-rate-hint">24,34 Kč/€</span> · EK Weekly Oil Bulletin).</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" id="btn-fuel-refresh">↻ Aktualizovat</button>
+            <button type="button" class="btn btn-sm btn-forest-soft" id="btn-sync-fuel-budget">Použít v rozpočtu</button>
+          </div>
         </div>
       </div>
 
