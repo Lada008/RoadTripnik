@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-12",
+  "updatedAt": "2026-12-13",
   "rates": {
     "EUR": 24.495,
     "PLN": 5.483,
@@ -8,7 +8,7 @@
     "date": "2026-12-11",
     "source": "ECB (Frankfurter)"
   },
-  "fuelDate": "2026-12-12",
+  "fuelDate": "2026-12-13",
   "fuelSource": "EK Weekly Oil Bulletin",
   "fuelPrices": {
     "CZ": {
