@@ -1,14 +1,14 @@
 {
-  "updatedAt": "2026-12-28",
+  "updatedAt": "2026-12-29",
   "rates": {
-    "EUR": 24.52,
-    "PLN": 5.522,
-    "HUF": 0.067,
-    "BAM": 12.537,
-    "date": "2026-12-28",
+    "EUR": 24.545,
+    "PLN": 5.536,
+    "HUF": 0.0672,
+    "BAM": 12.55,
+    "date": "2026-12-29",
     "source": "ČNB"
   },
-  "fuelDate": "2026-12-28",
+  "fuelDate": "2026-12-29",
   "fuelSource": "EK Weekly Oil Bulletin",
   "fuelPrices": {
     "CZ": {
