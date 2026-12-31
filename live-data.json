@@ -1,59 +1,59 @@
 {
-  "updatedAt": "2026-12-30",
+  "updatedAt": "2026-12-31",
   "rates": {
-    "EUR": 24.49,
-    "PLN": 5.516,
-    "HUF": 0.0674,
-    "BAM": 12.522,
-    "date": "2026-12-30",
+    "EUR": 24.5,
+    "PLN": 5.509,
+    "HUF": 0.0672,
+    "BAM": 12.527,
+    "date": "2026-12-31",
     "source": "ČNB"
   },
-  "fuelDate": "2026-12-30",
+  "fuelDate": "2026-12-31",
   "fuelSource": "EK Weekly Oil Bulletin",
   "fuelPrices": {
     "CZ": {
-      "petrol95": 1.527,
-      "diesel": 1.593,
+      "petrol95": 1.536,
+      "diesel": 1.604,
       "lpg": 0.76
     },
     "AT": {
-      "petrol95": 1.636,
-      "diesel": 1.893,
+      "petrol95": 1.653,
+      "diesel": 1.911,
       "lpg": 0.98
     },
     "SI": {
-      "petrol95": 1.465,
-      "diesel": 1.683,
+      "petrol95": 1.546,
+      "diesel": 1.695,
       "lpg": 0.95
     },
     "HR": {
-      "petrol95": 1.615,
-      "diesel": 1.825,
+      "petrol95": 1.607,
+      "diesel": 1.795,
       "lpg": 0.86
     },
     "SK": {
       "petrol95": 1.543,
-      "diesel": 1.718,
+      "diesel": 1.717,
       "lpg": 0.78
     },
     "PL": {
-      "petrol95": 1.311,
-      "diesel": 1.516,
+      "petrol95": 1.306,
+      "diesel": 1.527,
       "lpg": 0.72
     },
     "HU": {
-      "petrol95": 1.574,
-      "diesel": 1.791,
+      "petrol95": 1.572,
+      "diesel": 1.789,
       "lpg": 0.92
     },
     "IT": {
-      "petrol95": 1.868,
-      "diesel": 2.132,
+      "petrol95": 1.86,
+      "diesel": 2.119,
       "lpg": 0.78
     },
     "DE": {
-      "petrol95": 1.904,
-      "diesel": 2.078,
+      "petrol95": 1.919,
+      "diesel": 2.086,
       "lpg": 1.04
     },
     "BA": {
