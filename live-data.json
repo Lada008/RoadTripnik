@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31",
+  "updatedAt": "2027-01-01",
   "rates": {
     "EUR": 24.5,
     "PLN": 5.509,
@@ -8,7 +8,7 @@
     "date": "2026-12-31",
     "source": "ČNB"
   },
-  "fuelDate": "2026-12-31",
+  "fuelDate": "2027-01-01",
   "fuelSource": "EK Weekly Oil Bulletin",
   "fuelPrices": {
     "CZ": {
